@@ -1,0 +1,365 @@
+{
+  "num_features": 33,
+  "modality_dims": {
+    "vis_dim": 8,
+    "geom_dim": 20,
+    "aud_dim": 5
+  },
+  "val_baseline_acc": 0.533333,
+  "val_baseline_loss": 1.104837,
+  "modality_summary": [
+    {
+      "modality": "ROI_QC",
+      "num_features": 20,
+      "total_grad_share_pct": 41.88,
+      "mean_perm_acc_drop": 0.0026939999999999998,
+      "total_perm_loss_inc": 0.11093
+    },
+    {
+      "modality": "Visual",
+      "num_features": 8,
+      "total_grad_share_pct": 35.81,
+      "mean_perm_acc_drop": 0.02472375,
+      "total_perm_loss_inc": 0.20743999999999999
+    },
+    {
+      "modality": "Audio",
+      "num_features": 5,
+      "total_grad_share_pct": 22.32,
+      "mean_perm_acc_drop": 0.008556,
+      "total_perm_loss_inc": 0.03497
+    }
+  ],
+  "features_ranked": [
+    {
+      "feat_index": 32,
+      "feature_name": "aud_dim_4",
+      "modality": "Audio",
+      "grad_x_input": 0.015737,
+      "grad_share_pct": 7.4,
+      "perm_acc_drop": 0.00667,
+      "perm_loss_inc": -0.01262,
+      "rank_by_grad": 1
+    },
+    {
+      "feat_index": 0,
+      "feature_name": "vis_dim_0",
+      "modality": "Visual",
+      "grad_x_input": 0.01295,
+      "grad_share_pct": 6.09,
+      "perm_acc_drop": 0.05667,
+      "perm_loss_inc": 0.04532,
+      "rank_by_grad": 2
+    },
+    {
+      "feat_index": 7,
+      "feature_name": "vis_dim_7",
+      "modality": "Visual",
+      "grad_x_input": 0.01138,
+      "grad_share_pct": 5.35,
+      "perm_acc_drop": 0.02833,
+      "perm_loss_inc": 0.01931,
+      "rank_by_grad": 3
+    },
+    {
+      "feat_index": 4,
+      "feature_name": "vis_dim_4",
+      "modality": "Visual",
+      "grad_x_input": 0.011335,
+      "grad_share_pct": 5.33,
+      "perm_acc_drop": 0.03778,
+      "perm_loss_inc": 0.06249,
+      "rank_by_grad": 4
+    },
+    {
+      "feat_index": 29,
+      "feature_name": "aud_dim_1",
+      "modality": "Audio",
+      "grad_x_input": 0.010457,
+      "grad_share_pct": 4.92,
+      "perm_acc_drop": 0.01,
+      "perm_loss_inc": 0.02699,
+      "rank_by_grad": 5
+    },
+    {
+      "feat_index": 6,
+      "feature_name": "vis_dim_6",
+      "modality": "Visual",
+      "grad_x_input": 0.010253,
+      "grad_share_pct": 4.82,
+      "perm_acc_drop": 0.01389,
+      "perm_loss_inc": 0.02041,
+      "rank_by_grad": 6
+    },
+    {
+      "feat_index": 5,
+      "feature_name": "vis_dim_5",
+      "modality": "Visual",
+      "grad_x_input": 0.008569,
+      "grad_share_pct": 4.03,
+      "perm_acc_drop": 0.03056,
+      "perm_loss_inc": 0.02529,
+      "rank_by_grad": 7
+    },
+    {
+      "feat_index": 30,
+      "feature_name": "aud_dim_2",
+      "modality": "Audio",
+      "grad_x_input": 0.008039,
+      "grad_share_pct": 3.78,
+      "perm_acc_drop": 0.005,
+      "perm_loss_inc": -0.00786,
+      "rank_by_grad": 8
+    },
+    {
+      "feat_index": 28,
+      "feature_name": "aud_dim_0",
+      "modality": "Audio",
+      "grad_x_input": 0.007932,
+      "grad_share_pct": 3.73,
+      "perm_acc_drop": -0.00333,
+      "perm_loss_inc": -0.00088,
+      "rank_by_grad": 9
+    },
+    {
+      "feat_index": 1,
+      "feature_name": "vis_dim_1",
+      "modality": "Visual",
+      "grad_x_input": 0.007866,
+      "grad_share_pct": 3.7,
+      "perm_acc_drop": 0.01722,
+      "perm_loss_inc": 0.01795,
+      "rank_by_grad": 10
+    },
+    {
+      "feat_index": 2,
+      "feature_name": "vis_dim_2",
+      "modality": "Visual",
+      "grad_x_input": 0.007808,
+      "grad_share_pct": 3.67,
+      "perm_acc_drop": 0.00778,
+      "perm_loss_inc": 0.01411,
+      "rank_by_grad": 11
+    },
+    {
+      "feat_index": 20,
+      "feature_name": "mouth_zygomaticus_mu_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.006499,
+      "grad_share_pct": 3.06,
+      "perm_acc_drop": 0.00111,
+      "perm_loss_inc": -0.00656,
+      "rank_by_grad": 12
+    },
+    {
+      "feat_index": 15,
+      "feature_name": "eyes_duchenne_dt_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.006383,
+      "grad_share_pct": 3.0,
+      "perm_acc_drop": 0.00111,
+      "perm_loss_inc": 0.00285,
+      "rank_by_grad": 13
+    },
+    {
+      "feat_index": 25,
+      "feature_name": "global_face_mu_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.00621,
+      "grad_share_pct": 2.92,
+      "perm_acc_drop": -0.00778,
+      "perm_loss_inc": -0.00961,
+      "rank_by_grad": 14
+    },
+    {
+      "feat_index": 27,
+      "feature_name": "global_face_dt_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.006192,
+      "grad_share_pct": 2.91,
+      "perm_acc_drop": -0.00389,
+      "perm_loss_inc": 0.00377,
+      "rank_by_grad": 15
+    },
+    {
+      "feat_index": 13,
+      "feature_name": "eyes_duchenne_mu_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.006087,
+      "grad_share_pct": 2.86,
+      "perm_acc_drop": 0.00889,
+      "perm_loss_inc": 0.02319,
+      "rank_by_grad": 16
+    },
+    {
+      "feat_index": 3,
+      "feature_name": "vis_dim_3",
+      "modality": "Visual",
+      "grad_x_input": 0.00599,
+      "grad_share_pct": 2.82,
+      "perm_acc_drop": 0.00556,
+      "perm_loss_inc": 0.00256,
+      "rank_by_grad": 17
+    },
+    {
+      "feat_index": 31,
+      "feature_name": "aud_dim_3",
+      "modality": "Audio",
+      "grad_x_input": 0.005286,
+      "grad_share_pct": 2.49,
+      "perm_acc_drop": 0.02444,
+      "perm_loss_inc": 0.02934,
+      "rank_by_grad": 18
+    },
+    {
+      "feat_index": 14,
+      "feature_name": "eyes_duchenne_dt_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.00505,
+      "grad_share_pct": 2.37,
+      "perm_acc_drop": -0.005,
+      "perm_loss_inc": 0.01323,
+      "rank_by_grad": 19
+    },
+    {
+      "feat_index": 12,
+      "feature_name": "eyes_duchenne_mu_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.004747,
+      "grad_share_pct": 2.23,
+      "perm_acc_drop": 0.00889,
+      "perm_loss_inc": 0.0131,
+      "rank_by_grad": 20
+    },
+    {
+      "feat_index": 8,
+      "feature_name": "brow_forehead_mu_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.004651,
+      "grad_share_pct": 2.19,
+      "perm_acc_drop": -0.00222,
+      "perm_loss_inc": 0.01191,
+      "rank_by_grad": 21
+    },
+    {
+      "feat_index": 21,
+      "feature_name": "mouth_zygomaticus_mu_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.004542,
+      "grad_share_pct": 2.14,
+      "perm_acc_drop": -0.00222,
+      "perm_loss_inc": -0.00355,
+      "rank_by_grad": 22
+    },
+    {
+      "feat_index": 10,
+      "feature_name": "brow_forehead_dt_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.004385,
+      "grad_share_pct": 2.06,
+      "perm_acc_drop": 0.00333,
+      "perm_loss_inc": 0.00718,
+      "rank_by_grad": 23
+    },
+    {
+      "feat_index": 26,
+      "feature_name": "global_face_dt_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.003974,
+      "grad_share_pct": 1.87,
+      "perm_acc_drop": 0.015,
+      "perm_loss_inc": 0.01397,
+      "rank_by_grad": 24
+    },
+    {
+      "feat_index": 16,
+      "feature_name": "nasolabial_shear_mu_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.003913,
+      "grad_share_pct": 1.84,
+      "perm_acc_drop": 0.00222,
+      "perm_loss_inc": -0.0025,
+      "rank_by_grad": 25
+    },
+    {
+      "feat_index": 9,
+      "feature_name": "brow_forehead_mu_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.003876,
+      "grad_share_pct": 1.82,
+      "perm_acc_drop": 0.00389,
+      "perm_loss_inc": 0.00612,
+      "rank_by_grad": 26
+    },
+    {
+      "feat_index": 22,
+      "feature_name": "mouth_zygomaticus_dt_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.003654,
+      "grad_share_pct": 1.72,
+      "perm_acc_drop": 0.00611,
+      "perm_loss_inc": 0.008,
+      "rank_by_grad": 27
+    },
+    {
+      "feat_index": 11,
+      "feature_name": "brow_forehead_dt_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.003515,
+      "grad_share_pct": 1.65,
+      "perm_acc_drop": 0.00444,
+      "perm_loss_inc": 0.01316,
+      "rank_by_grad": 28
+    },
+    {
+      "feat_index": 17,
+      "feature_name": "nasolabial_shear_mu_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.003419,
+      "grad_share_pct": 1.61,
+      "perm_acc_drop": 0.00222,
+      "perm_loss_inc": -0.00741,
+      "rank_by_grad": 29
+    },
+    {
+      "feat_index": 23,
+      "feature_name": "mouth_zygomaticus_dt_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.003372,
+      "grad_share_pct": 1.59,
+      "perm_acc_drop": 0.01389,
+      "perm_loss_inc": 0.00972,
+      "rank_by_grad": 30
+    },
+    {
+      "feat_index": 18,
+      "feature_name": "nasolabial_shear_dt_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.003311,
+      "grad_share_pct": 1.56,
+      "perm_acc_drop": 0.00278,
+      "perm_loss_inc": 0.00536,
+      "rank_by_grad": 31
+    },
+    {
+      "feat_index": 19,
+      "feature_name": "nasolabial_shear_dt_p90",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.002691,
+      "grad_share_pct": 1.27,
+      "perm_acc_drop": 0.00278,
+      "perm_loss_inc": 0.01203,
+      "rank_by_grad": 32
+    },
+    {
+      "feat_index": 24,
+      "feature_name": "global_face_mu_mean",
+      "modality": "ROI_QC",
+      "grad_x_input": 0.002582,
+      "grad_share_pct": 1.21,
+      "perm_acc_drop": -0.00167,
+      "perm_loss_inc": -0.00303,
+      "rank_by_grad": 33
+    }
+  ]
+}

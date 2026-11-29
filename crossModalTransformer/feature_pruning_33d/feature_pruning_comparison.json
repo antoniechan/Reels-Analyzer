@@ -1,0 +1,38 @@
+[
+  {
+    "exp_tag": "full_33d",
+    "num_dims": 33,
+    "dims_detail": "V8+Q20+A5",
+    "best_val_acc_pct": 53.17,
+    "macro_f1_at_best_acc": 0.4432,
+    "val_loss_at_best_acc": 1.0766,
+    "min_val_loss": 0.9904
+  },
+  {
+    "exp_tag": "prune_bottom8_top25d",
+    "num_dims": 25,
+    "dims_detail": "V8+Q12+A5",
+    "best_val_acc_pct": 51.67,
+    "macro_f1_at_best_acc": 0.4193,
+    "val_loss_at_best_acc": 1.0087,
+    "min_val_loss": 0.9879
+  },
+  {
+    "exp_tag": "prune_bottom15_top18d",
+    "num_dims": 18,
+    "dims_detail": "V8+Q5+A5",
+    "best_val_acc_pct": 52.5,
+    "macro_f1_at_best_acc": 0.4488,
+    "val_loss_at_best_acc": 1.0106,
+    "min_val_loss": 0.9937
+  },
+  {
+    "exp_tag": "prune_bottom19_top14d",
+    "num_dims": 14,
+    "dims_detail": "V7+Q2+A5",
+    "best_val_acc_pct": 53.83,
+    "macro_f1_at_best_acc": 0.471,
+    "val_loss_at_best_acc": 1.027,
+    "min_val_loss": 0.9782
+  }
+]
