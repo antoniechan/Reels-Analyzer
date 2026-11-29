@@ -1,0 +1,41 @@
+{
+  "exp_tag": "prune_bottom19_top14d",
+  "num_features": 14,
+  "modality_dims": {
+    "vis_dim": 7,
+    "geom_dim": 2,
+    "aud_dim": 5
+  },
+  "selected_indices": [
+    0,
+    1,
+    2,
+    4,
+    5,
+    6,
+    7,
+    13,
+    26,
+    28,
+    29,
+    30,
+    31,
+    32
+  ],
+  "selected_feature_names": [
+    "vis_dim_0",
+    "vis_dim_1",
+    "vis_dim_2",
+    "vis_dim_4",
+    "vis_dim_5",
+    "vis_dim_6",
+    "vis_dim_7",
+    "eyes_duchenne_mu_p90",
+    "global_face_dt_mean",
+    "aud_dim_0",
+    "aud_dim_1",
+    "aud_dim_2",
+    "aud_dim_3",
+    "aud_dim_4"
+  ]
+}
