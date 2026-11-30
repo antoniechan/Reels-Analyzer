@@ -9,12 +9,9 @@ SenseVoice Cantonese ASR & Semantic Saliency Engine
 """
 
 import re
-import os
 import subprocess
 import tempfile
-import numpy as np
 from pathlib import Path
-from funasr import AutoModel
 import opencc
 
 # ---------------------------------------------------------------------------
@@ -105,49 +102,3 @@ def transcribe_chinese_with_sensevoice(audio_or_video_path: Path) -> list[dict]:
     except Exception as e:
         print(f"      [!] SenseVoice 轉錄跳過 (可能無音軌或音訊格式不相容): {e}")
         return []
-
-
-def compute_sensevoice_semantic_saliency(segments: list[dict], duration_sec: int) -> np.ndarray:
-    """
-    取代原本死板的純 dictionary 暴力匹配：
-    1. 結合 SenseVoice 精確辨識的廣東話文字。
-    2. 依據秒級時間戳計算「字數密度 (Speech Rate)」+「前 3 秒 Hook 痛點加權」。
-    3. 輸出符合 Transformer 第 8 維度的 (T,) 語意張力序列。
-    """
-    saliency = np.zeros(duration_sec, dtype=np.float32)
-
-    # 廣東話短影音高權重痛點詞彙 (針對健康、細胞營養、生理機能)
-    HEALTH_KEYWORDS = [
-        "點解", "千祈", "唔好", "成日", "好攰", "發炎", "血管", "心臟", "營養",
-        "為什麼", "千萬不要", "總是", "疲勞", "失眠", "熬夜", "後悔", "小心",
-        "蛋白質", "吸收", "猝死", "熬夜", "瞓唔著", "脂肪肝", "腸道", "細胞"
-    ]
-
-    for seg in segments:
-        text = seg.get("text", "")
-        if not text:
-            continue
-
-        st = max(0, int(seg.get("start", 0)))
-        ed = min(duration_sec, int(np.ceil(seg.get("end", st + 1))))
-        span = max(1, ed - st)
-
-        # 1. 資訊密度 (每秒字數)
-        cps = len(text) / span
-        density_score = np.clip(cps / 4.0, 0.2, 1.0)  # 每秒約 3~4 字為緊湊
-
-        # 2. 痛點關鍵詞加乘
-        keyword_hits = sum(1 for kw in HEALTH_KEYWORDS if kw in text)
-        keyword_bonus = min(0.4, keyword_hits * 0.15)
-
-        base_score = density_score + keyword_bonus
-
-        for t in range(st, ed):
-            # 首 3 秒 Hook 區域賦予更高注意力權重
-            time_weight = 1.3 if t < 3 else 1.0
-            saliency[t] = max(saliency[t], base_score * time_weight)
-
-    # 平滑濾波 (避免秒與秒之間階梯跳動過大)
-    kernel = np.array([0.2, 0.6, 0.2], dtype=np.float32)
-    smoothed = np.convolve(saliency, kernel, mode="same")
-    return np.clip(smoothed, 0.0, 1.5)

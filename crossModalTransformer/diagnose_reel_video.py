@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Unified Reels Actionable Post-Production Diagnostic Engine (33-Dim All Features + Weighted Sum)
-------------------------------------------------------------------------------------------------
+Unified Reels Actionable Post-Production Diagnostic Engine (33-Dim All Features + Constrained B-Roll Scheduler)
+--------------------------------------------------------------------------------------------------------------
 功能：
-1. 直接執行腳本後，會在終端機提示用戶輸入（或直接拖曳）影片路徑（`.mp4` / `.mov` / `.mkv` 等）；
+1. 直接執行腳本後，會在終端機提示用戶輸入（或直接拖曳）影片路徑（`.mp4` / `.mov` / `.mkv` 等）與目標 A-roll 時間佔比；
    亦保留命令列參數支援，若留空則可選擇測試資料集內置樣本。
-2. 整合全量 33 維多模態時序特徵 (`8 Visual + 20 ROI + 5 Audio`) 與全量指標加權總和
-   （Weighted Sum of All Measurements），自動生成逐秒後製剪輯建議與診斷圖表。
-3. 支援讀取 `reels_classification_summary.json`（備援 `video_classification_summary.json`）。
+2. 整合全量 33 維多模態時序特徵 (`8 Visual + 20 ROI + 5 Audio`)、GOOD 樣本常模基準與全量指標重要性權重，
+   自動執行：
+   - 逐秒個別指標不合格診斷（提示具體畫面/表情/音訊修改建議）
+   - 逐秒綜合評分計算（綜合不合格時標記建議 B-roll 遮蓋）
+   - 受用戶指定 A-roll 最低時間佔比約束的動態規劃最佳 B-roll 遮蓋排程
+3. 輸出逐秒處方報告與更新版診斷儀表板圖表。
 """
 
 import os
@@ -17,7 +20,9 @@ import json
 import math
 import shutil
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import List, Dict, Tuple
 import cv2
 import numpy as np
 import torch
@@ -225,8 +230,15 @@ class UnifiedReelsDiagnosticTransformer(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 2. 33 維常模基準與全量指標加權總和 (Weighted Sum of All Measurements)
+# 2. 33 維特徵定義、權重與白話剪輯建議映射
 # ---------------------------------------------------------------------------
+VIS_8_COLS = [f"vis_dim_{i}" for i in range(8)]
+ROI_NAMES = ["brow_forehead", "eyes_duchenne", "nasolabial_shear", "mouth_zygomaticus", "global_face"]
+ROI_STAT_SUFFIXES = ["mu_mean", "mu_p90", "dt_mean", "dt_p90"]
+ROI_20_COLS = [f"{r}_{s}" for r in ROI_NAMES for s in ROI_STAT_SUFFIXES]
+AUD_5_COLS = [f"aud_dim_{i}" for i in range(5)]
+ALL_33_COLS = VIS_8_COLS + ROI_20_COLS + AUD_5_COLS
+
 ALL_33_WEIGHTS = np.array([
     # 8 Visual weights
     0.04, 0.03, -0.05, 0.03, 0.02, 0.07, 0.05, 0.03,
@@ -240,78 +252,260 @@ ALL_33_WEIGHTS = np.array([
     0.08, 0.06, 0.08, 0.06, 0.04,
 ], dtype=np.float32)
 
+FEATURE_ADVICE_MAP = {
+    "vis_dim_0": ("色彩豐富度不足", "提升畫面色彩飽和度或增加背景色彩層次"),
+    "vis_dim_1": ("畫面亮度偏低", "拉高曝光度（Exposure）或增加臉部補光"),
+    "vis_dim_2": ("臉部立體對比失衡", "調整主光與補光比例，柔化臉部過硬陰影"),
+    "vis_dim_3": ("畫面清晰度/銳利度偏低", "檢查對焦或於後製適度增加銳化（Sharpening）"),
+    "vis_dim_4": ("整體飽和度偏低", "適度提高自然飽和度（Vibrance）避免畫面灰暗"),
+    "vis_dim_5": ("膚色暖度/氣色偏冷", "調整白平衡色溫（偏暖）或套用健康膚色 LUT"),
+    "vis_dim_6": ("人物與背景亮度分離度低", "壓暗背景亮度或增加輪廓光（Rim Light）突出主體"),
+    "vis_dim_7": ("全畫面動態對比不足", "調整對比度曲線（S-Curve）增強視覺衝擊力"),
+    "brow_forehead_mu_mean": ("眉額表情張力不足", "增加挑眉或眼神強調以帶動說話神態"),
+    "eyes_duchenne_mu_mean": ("眼周神態/微笑張力偏弱", "此段眼神較平淡，可加強微笑互動或切 B-roll"),
+    "eyes_duchenne_mu_p90": ("眼周微表情峰值過激/僵硬", "表情略顯緊繃，建議自然放鬆或以 B-roll 過渡"),
+    "nasolabial_shear_mu_mean": ("中臉口鼻表情動態偏平", "加大說話口型與臉部帶動感，避免面無表情"),
+    "mouth_zygomaticus_mu_mean": ("口周/嘴角表達幅度偏小", "增強咬字清晰度與嘴角自然上揚"),
+    "global_face_dt_mean": ("整體臉部與頭部動態過靜", "說話時頭部與表情過於靜止，建議加入自然點頭或手勢"),
+    "global_face_dt_p90": ("臉部瞬時位移過劇", "避免鏡頭大幅晃動或頭部突然劇烈偏移"),
+    "aud_dim_0": ("整體語音韻律能量偏低", "提高人聲響度或增強說話中氣與音量飽滿度"),
+    "aud_dim_1": ("缺乏聲學重音/頓挫脈衝", "此處語調較平，建議加入重點音效（SFX）或重音強調"),
+    "aud_dim_2": ("該秒語義資訊密度/吸引力偏低", "精簡冗贅字詞，提高該句的資訊密度與金句感"),
+    "aud_dim_3": ("前5秒語言鉤子強度不足", "強化開場前5秒的痛點提問或反直覺結論"),
+    "aud_dim_4": ("全片語速與節奏起伏過於單調", "調整剪輯節奏（加快氣口剪接）以增加抑揚頓挫"),
+}
 
-def compute_weighted_sum_33d(raw_np: np.ndarray, norm_mean: np.ndarray, norm_std: np.ndarray) -> np.ndarray:
-    """對逐秒 33 維特徵做標準化後，計算所有量測指標的加權總和（映射到 0~100 分數）"""
-    d = min(raw_np.shape[1], len(ALL_33_WEIGHTS))
-    z_np = (raw_np[:, :d] - norm_mean[:d]) / np.maximum(norm_std[:d], 1e-5)
-    z_np = np.clip(z_np, -4.0, 4.0)
-    w = ALL_33_WEIGHTS[:d]
-    w_abs_sum = max(float(np.sum(np.abs(w))), 1e-6)
-    weighted_z = (z_np @ w) / w_abs_sum
-    return np.clip(50.0 + weighted_z * 25.0, 0.0, 100.0).astype(np.float32)
+
+# ---------------------------------------------------------------------------
+# 3. 逐秒雙層處方診斷與受約束動態規劃 B-Roll 排程器
+# ---------------------------------------------------------------------------
+@dataclass
+class SecondDiagnosis:
+    second: int
+    composite_score: float
+    display_score_100: float
+    is_composite_fail: bool
+    failed_features: List[Dict] = field(default_factory=list)
+    suggest_broll: bool = False
+    selected_in_schedule: bool = False
 
 
-def compute_golden_benchmarks_33d(dataset: list) -> dict:
-    """從 Good 級別影片統計 33 維特徵的關鍵常模百分位數"""
+class ReelsPrescriptiveAdvisor:
+    def __init__(
+        self,
+        feature_names: List[str],
+        importance_weights: np.ndarray,
+        good_mean: np.ndarray,
+        good_std: np.ndarray,
+        direction_signs: np.ndarray = None,
+        feat_z_threshold: float = -1.0,
+        comp_z_threshold: float = -0.35,
+    ):
+        self.feature_names = feature_names
+        w = np.maximum(0.0, np.asarray(importance_weights, dtype=np.float64))
+        self.weights = w / (w.sum() + 1e-12)
+        self.mean = np.asarray(good_mean, dtype=np.float64)
+        self.std = np.maximum(1e-5, np.asarray(good_std, dtype=np.float64))
+        self.signs = np.ones(len(feature_names)) if direction_signs is None else np.asarray(direction_signs)
+        self.feat_z_threshold = feat_z_threshold
+        self.comp_z_threshold = comp_z_threshold
+
+    def analyze_video(
+        self,
+        seq_33d: np.ndarray,
+        target_aroll_ratio: float = 0.65,
+        min_broll_len: int = 2,
+        max_broll_len: int = 5,
+        min_aroll_gap: int = 3,
+        protect_first_secs: int = 2,
+        top_k_issues_per_sec: int = 3,
+    ) -> Dict:
+        T, D = seq_33d.shape
+        d_use = min(D, len(self.feature_names))
+
+        # 1. 方向對齊後的 Z-score 矩陣 (T, D)
+        z_mat = ((seq_33d[:, :d_use] - self.mean[:d_use]) / self.std[:d_use]) * self.signs[:d_use]
+        z_clipped = np.clip(z_mat, -3.0, 3.0)
+
+        # 2. 計算逐秒加權綜合評分 S(t) 與 0~100 顯示分
+        w_use = self.weights[:d_use] / (self.weights[:d_use].sum() + 1e-12)
+        comp_scores = z_clipped @ w_use  # (T,)
+        display_scores_100 = np.clip(65.0 + comp_scores * 20.0, 0.0, 100.0).astype(np.float32)
+
+        diagnoses: List[SecondDiagnosis] = []
+        for t in range(T):
+            s_t = float(comp_scores[t])
+            comp_fail = s_t < self.comp_z_threshold
+
+            issues = []
+            for j in range(d_use):
+                if z_mat[t, j] < self.feat_z_threshold:
+                    fname = self.feature_names[j]
+                    deficit = float(self.feat_z_threshold - z_mat[t, j])
+                    priority = float(w_use[j] * deficit)
+                    issue_title, action_tip = FEATURE_ADVICE_MAP.get(
+                        fname,
+                        (f"{fname} 指標表現低於優質基準", f"優化 {fname} 對應之畫面/動態表現（Z={z_mat[t, j]:.2f}）"),
+                    )
+                    issues.append({
+                        "feature": fname,
+                        "z_score": round(float(z_mat[t, j]), 2),
+                        "importance": round(float(w_use[j]), 4),
+                        "priority": round(priority, 4),
+                        "issue": issue_title,
+                        "suggestion": action_tip,
+                    })
+
+            issues.sort(key=lambda x: x["priority"], reverse=True)
+            diagnoses.append(
+                SecondDiagnosis(
+                    second=t + 1,
+                    composite_score=round(s_t, 3),
+                    display_score_100=round(float(display_scores_100[t]), 1),
+                    is_composite_fail=comp_fail,
+                    failed_features=issues[:top_k_issues_per_sec],
+                    suggest_broll=comp_fail,
+                )
+            )
+
+        # 3. 根據用戶指定的 A-roll 最低保留佔比，透過動態規劃求解最佳 B-roll 遮蓋區間
+        max_broll_budget = int(np.floor((1.0 - np.clip(target_aroll_ratio, 0.0, 1.0)) * T))
+        broll_windows = self._schedule_broll_windows(
+            comp_scores=comp_scores,
+            budget=max_broll_budget,
+            min_len=min_broll_len,
+            max_len=max_broll_len,
+            min_gap=min_aroll_gap,
+            protect_start=protect_first_secs,
+        )
+
+        broll_secs = 0
+        for start_idx, end_idx, _ in broll_windows:
+            for idx in range(start_idx, end_idx):
+                diagnoses[idx].selected_in_schedule = True
+                broll_secs += 1
+
+        actual_aroll_ratio = (T - broll_secs) / max(1, T)
+
+        return {
+            "duration_sec": T,
+            "target_aroll_ratio": target_aroll_ratio,
+            "actual_aroll_ratio": round(actual_aroll_ratio, 3),
+            "broll_total_sec": broll_secs,
+            "max_broll_budget": max_broll_budget,
+            "comp_scores": comp_scores,
+            "display_scores_100": display_scores_100,
+            "broll_windows": [
+                {"start_sec": s + 1, "end_sec": e, "duration": e - s, "gain": round(g, 3)}
+                for s, e, g in broll_windows
+            ],
+            "second_by_second": diagnoses,
+        }
+
+    def _schedule_broll_windows(
+        self,
+        comp_scores: np.ndarray,
+        budget: int,
+        min_len: int,
+        max_len: int,
+        min_gap: int,
+        protect_start: int,
+    ) -> List[Tuple[int, int, float]]:
+        T = len(comp_scores)
+        if budget < min_len or T <= protect_start:
+            return []
+
+        gain_per_sec = np.maximum(0.0, self.comp_z_threshold - comp_scores)
+        gain_per_sec[:protect_start] = -1e6
+
+        dp = np.zeros((T + 1, budget + 1), dtype=np.float64)
+        choice = [[None] * (budget + 1) for _ in range(T + 1)]
+
+        for t in range(1, T + 1):
+            for b in range(budget + 1):
+                dp[t][b] = dp[t - 1][b]
+                choice[t][b] = ("keep", t - 1, b)
+
+                for L in range(min_len, min(max_len, t, b) + 1):
+                    start = t - L
+                    if start < protect_start:
+                        continue
+                    seg_gain = float(gain_per_sec[start:t].sum())
+                    if seg_gain <= 0.0:
+                        continue
+                    prev_t = max(0, start - min_gap)
+                    cand_val = dp[prev_t][b - L] + seg_gain
+                    if cand_val > dp[t][b] + 1e-9:
+                        dp[t][b] = cand_val
+                        choice[t][b] = ("broll", prev_t, b - L, start, t, seg_gain)
+
+        windows = []
+        cur_t, cur_b = T, budget
+        while cur_t > 0 and choice[cur_t][cur_b] is not None:
+            step = choice[cur_t][cur_b]
+            if step[0] == "keep":
+                cur_t, cur_b = step[1], step[2]
+            else:
+                _, prev_t, prev_b, s_idx, e_idx, g = step
+                windows.append((s_idx, e_idx, g))
+                cur_t, cur_b = prev_t, prev_b
+
+        windows.reverse()
+        return windows
+
+
+def compute_good_baseline_33d(dataset: list) -> dict:
+    """從 Good 級別影片統計 33 維特徵的黃金常模均值、標準差與關鍵百分位數"""
     good_tensors = [r["time_series"] for r in dataset if int(r.get("tier_label", 1)) == 2]
     if not good_tensors:
         good_tensors = [r["time_series"] for r in dataset]
     all_good = torch.cat(good_tensors, dim=0).numpy()
     d = all_good.shape[1]
 
+    good_mean = np.mean(all_good, axis=0).astype(np.float64)
+    good_std = np.maximum(np.std(all_good, axis=0), 1e-5).astype(np.float64)
+
     def pct(col_idx, q, fallback):
         return float(np.percentile(all_good[:, col_idx], q)) if col_idx < d else float(fallback)
 
     return {
-        "colorfulness_p40": pct(0, 40, 30.0),
-        "brightness_p35": pct(1, 35, 110.0),
+        "good_mean": good_mean,
+        "good_std": good_std,
         "face_rms_p70": pct(2, 70, 0.22),
-        "sharpness_p35": pct(3, 35, 0.45),
-        "skin_warmth_p35": pct(5, 35, 28.0),
-        "fg_bg_p35": pct(6, 35, 0.08),
-        "nasolabial_mu_p30": pct(16, 30, 0.05),
-        "audio_energy_p65": pct(28, 65, 0.50),
-        "semantic_hook_p50": pct(30, 50, 0.50),
-        "weighted_score_p50": 55.0,
+        "weighted_score_p50": 58.0,
     }
 
 
-def find_continuous_intervals(mask_1d: np.ndarray, min_duration: int = 2) -> list[tuple[int, int]]:
-    intervals = []
-    in_int = False
-    start = 0
-    for t, val in enumerate(mask_1d):
-        if val and not in_int:
-            in_int = True
-            start = t
-        elif not val and in_int:
-            in_int = False
-            if (t - start) >= min_duration:
-                intervals.append((start, t - 1))
-    if in_int and (len(mask_1d) - start) >= min_duration:
-        intervals.append((start, len(mask_1d) - 1))
-    return intervals
-
-
 # ---------------------------------------------------------------------------
-# 3. 單支影片 33 維秒級診斷與加權指標評估
+# 4. 單支影片 33 維秒級診斷與 B-Roll 排程整合
 # ---------------------------------------------------------------------------
 def diagnose_single_video_33d(
     record: dict,
     model: nn.Module,
     norm_mean: torch.Tensor,
     norm_std: torch.Tensor,
-    benchmarks: dict,
+    advisor: ReelsPrescriptiveAdvisor,
     device: torch.device,
+    target_aroll_ratio: float = 0.65,
 ) -> dict:
     raw_ts = record["time_series"][:120]
     T = int(raw_ts.size(0))
     raw_np = raw_ts.numpy()
 
-    weighted_sec_scores = compute_weighted_sum_33d(raw_np, norm_mean.numpy(), norm_std.numpy())
+    # 執行逐秒個別特徵診斷 + 綜合評分 + 受 A-roll 佔比限制的 B-roll 排程
+    adv_res = advisor.analyze_video(
+        seq_33d=raw_np,
+        target_aroll_ratio=target_aroll_ratio,
+        min_broll_len=2,
+        max_broll_len=5,
+        min_aroll_gap=3,
+        protect_first_secs=2,
+        top_k_issues_per_sec=3,
+    )
+    weighted_sec_scores = adv_res["display_scores_100"]
     weighted_total_score = float(np.mean(weighted_sec_scores))
 
+    # Transformer 模型預測爆款機率與逐秒注意力權重
     norm_ts = ((raw_ts - norm_mean) / norm_std).unsqueeze(0).to(device)
     with torch.no_grad():
         logits, frame_risks, attn_weights, pool_weights = model(norm_ts, mask=None)
@@ -325,55 +519,34 @@ def diagnose_single_video_33d(
 
     pred_tier_idx = int(np.argmax(probs))
     tier_names = ["Bad (待加強)", "Neutral (中規中矩)", "Good (具備爆款潛力)"]
+
+    # 彙整可執行建議清單（優先呈現排程選中的 B-roll 區間 + 各秒高優先度單項修改建議）
     advice_list = []
-
-    hook_end = min(3, T)
-    hook_audio = float(np.max(raw_np[:hook_end, 28])) if raw_np.shape[1] > 28 else 0.5
-    hook_sem = float(np.mean(raw_np[:hook_end, 30])) if raw_np.shape[1] > 30 else 0.5
-    hook_color = float(np.mean(raw_np[:hook_end, 0]))
-
-    if hook_audio < 0.55 and hook_sem < benchmarks["semantic_hook_p50"]:
+    broll_windows = adv_res["broll_windows"]
+    if broll_windows:
+        win_str = "、".join([f"{w['start_sec']}s~{w['end_sec']}s ({w['duration']}s)" for w in broll_windows])
         advice_list.append(
-            f"🔊 【首 3 秒聲音 Hook 偏弱 (0s~{hook_end}s)】：語音互動分數 ({hook_audio:.2f}) 與語意吸睛度 ({hook_sem:.2f}) 偏低，"
-            f"建議在 0~2 秒加入轉場音效、強化口播重音或將核心痛點提前至第 1 秒。"
+            f"🎬 【最佳 B-roll 遮蓋排程 (保留 {adv_res['actual_aroll_ratio']*100:.1f}% A-roll / 目標 ≥{target_aroll_ratio*100:.0f}%)】："
+            f"建議於 {win_str} 切入 B-roll 畫面（共 {adv_res['broll_total_sec']}s），以覆蓋綜合評分偏低段落。"
         )
-    if hook_color < benchmarks["colorfulness_p40"]:
+    else:
         advice_list.append(
-            f"🎨 【首 3 秒視覺色彩偏淡 (0s~{hook_end}s)】：色彩豐富度 ({hook_color:.1f}) 低於基準 ({benchmarks['colorfulness_p40']:.1f})，"
-            f"建議在前 3 秒加入高對比標題字卡或色塊強化視覺停留。"
+            f"🎬 【A-roll 保持建議 (實際保留 {adv_res['actual_aroll_ratio']*100:.1f}%)】："
+            f"在目標 A-roll 佔比 ≥{target_aroll_ratio*100:.0f}% 約束下，全片無需強制切入 B-roll 遮蓋。"
         )
 
-    roi_naso = raw_np[:, 16] if raw_np.shape[1] > 16 else np.zeros(T)
-    aud_eng = raw_np[:, 28] if raw_np.shape[1] > 28 else np.zeros(T)
-    low_expr_mask = (roi_naso < benchmarks["nasolabial_mu_p30"]) & (aud_eng < 0.5)
-    low_expr_mask[:min(3, T)] = False
-    broll_intervals = find_continuous_intervals(low_expr_mask, min_duration=3)
-    for st, ed in broll_intervals[:3]:
-        advice_list.append(
-            f"🎬 【畫面動態疲乏區間 ({st}s~{ed}s，持續 {ed-st+1}s)】：鼻唇溝微形變與聲能較平穩，"
-            f"建議插入 B-roll 畫面、數據圖表或 10%~15% 緩推鏡特效提升節奏變化。"
-        )
+    # 依嚴重程度彙整逐秒個別指標不合格項目
+    sec_diags: List[SecondDiagnosis] = adv_res["second_by_second"]
+    flagged_secs = [sd for sd in sec_diags if sd.failed_features]
+    flagged_secs.sort(key=lambda sd: sd.failed_features[0]["priority"], reverse=True)
 
-    harsh_mask = raw_np[:, 2] > benchmarks["face_rms_p70"]
-    harsh_intervals = find_continuous_intervals(harsh_mask, min_duration=3)
-    if harsh_intervals:
-        st, ed = harsh_intervals[0]
+    for sd in flagged_secs[:8]:
+        top_issues = "; ".join([f"{it['issue']}（{it['suggestion']}）" for it in sd.failed_features[:2]])
+        broll_tag = " ｜ ⚠️ 綜合分不達標，建議用 B-roll 遮蓋" if sd.suggest_broll else ""
+        sched_tag = " [已排入 B-roll 遮蓋]" if sd.selected_in_schedule else ""
         advice_list.append(
-            f"💡 【面部光影對比偏高 ({st}s~{ed}s)】：面部 RMS 對比 ({np.mean(raw_np[st:ed+1, 2]):.3f}) 高於基準 ({benchmarks['face_rms_p70']:.3f})，"
-            f"建議適度提亮陰影或調整補光角度。"
+            f"⏱️ 【第 {sd.second:02d} 秒 | 綜合分 {sd.display_score_100:.1f}】{top_issues}{broll_tag}{sched_tag}"
         )
-
-    cold_mask = (raw_np[:, 5] < benchmarks["skin_warmth_p35"]) & (raw_np[:, 5] > 5.0)
-    cold_intervals = find_continuous_intervals(cold_mask, min_duration=4)
-    if cold_intervals:
-        st, ed = cold_intervals[0]
-        advice_list.append(
-            f"🌡️ 【膚色暖度偏冷 ({st}s~{ed}s)】：Cr-Cb 暖度 ({np.mean(raw_np[st:ed+1, 5]):.1f}) 低於基準 ({benchmarks['skin_warmth_p35']:.1f})，"
-            f"建議微調色溫往暖色方向修正，提升氣色親和力。"
-        )
-
-    if not advice_list:
-        advice_list.append("✅ 【整體表現穩健】：33 維多模態指標與加權品質分數均處於良好區間。")
 
     return {
         "account_id": record.get("account_id", "unknown"),
@@ -385,49 +558,73 @@ def diagnose_single_video_33d(
         "bad_prob": float(probs[0]) * 100.0,
         "weighted_total_score": weighted_total_score,
         "weighted_sec_scores": weighted_sec_scores,
+        "comp_scores": adv_res["comp_scores"],
         "temporal_importance": temporal_importance,
         "raw_np": raw_np,
-        "broll_intervals": broll_intervals,
+        "target_aroll_ratio": target_aroll_ratio,
+        "actual_aroll_ratio": adv_res["actual_aroll_ratio"],
+        "broll_total_sec": adv_res["broll_total_sec"],
+        "broll_windows": broll_windows,
+        "second_by_second": sec_diags,
         "advice_list": advice_list,
     }
 
 
 # ---------------------------------------------------------------------------
-# 4. 統一診斷儀表板繪圖函式
+# 5. 統一診斷儀表板繪圖函式
 # ---------------------------------------------------------------------------
 def build_diagnostic_figure(diag: dict, benchmarks: dict, fig: Figure | None = None):
     if fig is None:
         fig = plt.figure(figsize=(12, 8.5), dpi=200)
     fig.clear()
     T = diag["duration"]
-    secs = np.arange(T)
+    secs = np.arange(1, T + 1)
     raw_np = diag["raw_np"]
 
     fig.suptitle(
-        f"Reels 33 維多模態秒級診斷 | 帳號: {diag['account_id']} | 影片: {diag['video_id']}\n"
-        f"全量指標加權得分: {diag['weighted_total_score']:.1f}/100 | AI 爆款機率: {diag['good_prob']:.1f}%",
-        fontsize=12, fontweight="bold", y=0.98,
+        f"Reels 33 維多模態秒級診斷與 B-Roll 排程 | 帳號: {diag['account_id']} | 影片: {diag['video_id']}\n"
+        f"加權綜合分: {diag['weighted_total_score']:.1f}/100 | AI 爆款機率: {diag['good_prob']:.1f}% | "
+        f"A-Roll 保留率: {diag['actual_aroll_ratio']*100:.1f}% (目標 ≥{diag['target_aroll_ratio']*100:.0f}%)",
+        fontsize=11.5, fontweight="bold", y=0.98,
     )
 
     axes = fig.subplots(3, 1, sharex=True)
     fig.subplots_adjust(top=0.90, bottom=0.08, left=0.08, right=0.92, hspace=0.35)
 
     ax1 = axes[0]
-    ax1.plot(secs, diag["weighted_sec_scores"], color="#1f77b4", lw=2, label="33 維加權品質分數 (0~100)")
-    ax1.axhline(benchmarks["weighted_score_p50"], color="gray", ls="--", alpha=0.7, label="基準分數參考線")
-    for idx, (st, ed) in enumerate(diag.get("broll_intervals", [])):
-        ax1.axvspan(st, ed, color="orange", alpha=0.35, label="建議插入 B-roll" if idx == 0 else None)
-    ax1.set_ylabel("加權分數", fontweight="bold", fontsize=9)
+    ax1.plot(secs, diag["weighted_sec_scores"], color="#1f77b4", lw=2, label="33 維逐秒綜合品質分 (0~100)")
+    ax1.axhline(benchmarks["weighted_score_p50"], color="gray", ls="--", alpha=0.7, label="綜合合格基準線 (58.0)")
+
+    # 標示所有綜合不合格（建議可考慮 B-roll 遮蓋）的秒數
+    unsched_shown = False
+    for sd in diag["second_by_second"]:
+        if sd.suggest_broll and not sd.selected_in_schedule:
+            ax1.axvspan(
+                sd.second - 0.45, sd.second + 0.45,
+                color="#ffe0b2", alpha=0.45,
+                label="綜合不達標 (候補 B-roll)" if not unsched_shown else None,
+            )
+            unsched_shown = True
+
+    # 標示最終受 A-roll 佔比約束選中的最佳 B-roll 窗口
+    for idx, w in enumerate(diag.get("broll_windows", [])):
+        ax1.axvspan(
+            w["start_sec"] - 0.45, w["end_sec"] + 0.45,
+            color="#ff7043", alpha=0.45,
+            label="最佳排程 B-roll 遮蓋區間" if idx == 0 else None,
+        )
+
+    ax1.set_ylabel("綜合品質分", fontweight="bold", fontsize=9)
     ax1.legend(loc="upper right", fontsize=8)
     ax1.grid(True, ls=":", alpha=0.5)
 
     ax2 = axes[1]
     aud_col = raw_np[:, 28] if raw_np.shape[1] > 28 else np.zeros(T)
-    ax2.bar(secs, aud_col, color="#2ca02c", alpha=0.4, width=0.6, label="音訊互動/能量")
+    ax2.bar(secs, aud_col, color="#2ca02c", alpha=0.4, width=0.6, label="音訊韻律/互動能量")
     ax2_twin = ax2.twinx()
-    ax2_twin.plot(secs, diag["temporal_importance"][:T], color="#9467bd", lw=2, label="時序注意力權重")
-    ax2.axvspan(0, min(3, T), color="gold", alpha=0.22, label="前 3 秒 Hook")
-    ax2.set_ylabel("音訊指標", fontweight="bold", color="#2ca02c", fontsize=9)
+    ax2_twin.plot(secs, diag["temporal_importance"][:T], color="#9467bd", lw=2, label="Transformer 注意力權重")
+    ax2.axvspan(1, min(3, T) + 0.45, color="gold", alpha=0.22, label="首 3 秒 Hook 區")
+    ax2.set_ylabel("音訊能量", fontweight="bold", color="#2ca02c", fontsize=9)
     ax2_twin.set_ylabel("注意力權重", fontweight="bold", color="#9467bd", fontsize=9)
     ax2.legend(loc="upper left", fontsize=8)
     ax2_twin.legend(loc="upper right", fontsize=8)
@@ -440,13 +637,13 @@ def build_diagnostic_figure(diag: dict, benchmarks: dict, fig: Figure | None = N
     ax3.set_xlabel("影片秒數 (Seconds)", fontweight="bold", fontsize=9)
     ax3.legend(loc="upper right", fontsize=8)
     ax3.grid(True, ls=":", alpha=0.5)
-    ax3.set_xlim(0, max(1, T))
+    ax3.set_xlim(1, max(2, T))
 
     return fig, axes
 
 
 # ---------------------------------------------------------------------------
-# 5. 外部影片特徵擷取與主程序 (互動式輸入影片路徑)
+# 6. 外部影片特徵擷取與主程序 (互動式輸入影片路徑與 A-roll 佔比)
 # ---------------------------------------------------------------------------
 def get_safe_cascade_classifier():
     orig_xml = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
@@ -579,9 +776,28 @@ def prompt_video_path() -> Path | None:
         print(f"[-] 找不到指定的檔案：{cand}，請檢查路徑後重新輸入。")
 
 
+def prompt_aroll_ratio(default_ratio: float = 0.65) -> float:
+    """讓用戶設定全片希望保留的 A-roll 最低時間佔比（0~100%）。"""
+    while True:
+        raw = input(
+            f"👉 請設定全片希望保持 A-roll（主講人畫面）的最低時間佔比 % (預設 {default_ratio*100:.0f}，直接按 Enter 使用預設): "
+        ).strip()
+        if raw == "":
+            return default_ratio
+        try:
+            val = float(raw.rstrip("%"))
+            if 0.0 <= val <= 1.0:
+                return val
+            if 1.0 < val <= 100.0:
+                return val / 100.0
+        except ValueError:
+            pass
+        print("[-] 請輸入 0 到 100 之間的數字（例如 65 代表保留至少 65% A-roll）。")
+
+
 def main():
     print("=" * 88)
-    print("【Reels 33 維多模態秒級診斷工具 (Weighted Sum of All Measurements 整合版)】")
+    print("【Reels 33 維多模態秒級診斷與 B-Roll 排程工具】")
     print(f"[*] 分類總表參考: {DEFAULT_CLASS_JSON}")
     print(f"[*] 影片目錄參考: {R_DIR}")
     print("=" * 88)
@@ -601,14 +817,24 @@ def main():
     geom_dim = int(stats.get("geom_dim", 20))
     aud_dim = int(stats.get("aud_dim", 5))
 
-    benchmarks = compute_golden_benchmarks_33d(dataset)
+    benchmarks = compute_good_baseline_33d(dataset)
+    advisor = ReelsPrescriptiveAdvisor(
+        feature_names=ALL_33_COLS,
+        importance_weights=np.abs(ALL_33_WEIGHTS),
+        good_mean=benchmarks["good_mean"],
+        good_std=benchmarks["good_std"],
+        direction_signs=np.sign(ALL_33_WEIGHTS),
+        feat_z_threshold=-1.0,
+        comp_z_threshold=-0.35,
+    )
+
     model = UnifiedReelsDiagnosticTransformer(
         vis_dim=vis_dim, geom_dim=geom_dim, aud_dim=aud_dim
     ).to(device)
     model.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
     model.eval()
 
-    # 若有透過命令列傳入路徑則直接使用，否則在執行後提示用戶輸入路徑
+    # 支援命令列傳入：<video_path> [aroll_ratio_pct]
     if len(sys.argv) > 1 and sys.argv[1].strip():
         chosen = Path(sys.argv[1].strip('"').strip("'").strip())
         if not chosen.exists() or not chosen.is_file():
@@ -621,6 +847,12 @@ def main():
         print("[*] 已取消診斷並離開。")
         return
 
+    if len(sys.argv) > 2 and sys.argv[2].strip():
+        raw_r = float(sys.argv[2].strip().rstrip("%"))
+        target_aroll_ratio = raw_r / 100.0 if raw_r > 1.0 else raw_r
+    else:
+        target_aroll_ratio = prompt_aroll_ratio(default_ratio=0.65)
+
     if str(chosen) != "" and chosen.exists():
         records_to_diag = [extract_external_33d_record(chosen)]
     else:
@@ -629,10 +861,16 @@ def main():
         records_to_diag = [dataset[i] for i in sample_indices if i < len(dataset)]
 
     for rec in records_to_diag:
-        diag = diagnose_single_video_33d(rec, model, norm_mean, norm_std, benchmarks, device)
+        diag = diagnose_single_video_33d(
+            rec, model, norm_mean, norm_std, advisor, device, target_aroll_ratio=target_aroll_ratio
+        )
         print("\n" + "-" * 88)
         print(f"🎬 影片: [{diag['account_id']}] {diag['video_id']} ({diag['duration']}s)")
-        print(f"📊 33 維加權綜合得分: {diag['weighted_total_score']:.1f}/100 | AI 爆款機率: {diag['good_prob']:.1f}% | 預測: {diag['pred_tier']}")
+        print(
+            f"📊 33 維加權綜合得分: {diag['weighted_total_score']:.1f}/100 | "
+            f"AI 爆款機率: {diag['good_prob']:.1f}% | 預測: {diag['pred_tier']} | "
+            f"A-Roll 保留率: {diag['actual_aroll_ratio']*100:.1f}%"
+        )
         for i, adv in enumerate(diag["advice_list"], 1):
             print(f"  {i}. {adv}")
 
