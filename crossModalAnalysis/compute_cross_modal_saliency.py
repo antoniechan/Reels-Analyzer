@@ -33,7 +33,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from config import (
     AUDIO_PROC_DIR,
-    DATA_PROC_DIR,
+    DEFAULT_REELS_CLASS_JSON,
     CROSS_MODAL_PROC_DIR,
     NEW_REELS_DIR,
 )
@@ -42,7 +42,7 @@ plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "SimHei", "Arial Unicod
 plt.rcParams["axes.unicode_minus"] = False
 
 DEFAULT_AUDIO_JSON = str(AUDIO_PROC_DIR / "dual_stream_audio_saliency_all_records.json")
-DEFAULT_CLASS_JSON = str(DATA_PROC_DIR / "reels_classification_summary.json")
+DEFAULT_CLASS_JSON = str(DEFAULT_REELS_CLASS_JSON)
 OUTPUT_DIR = str(CROSS_MODAL_PROC_DIR)
 
 # 納入鼻唇溝應力交界帶 (#458, #461, #370) 與口周/眼周關鍵表情點

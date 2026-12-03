@@ -9,13 +9,14 @@ Resilient MP3 + Transcript Timestamp Estimator (D:\reelsData -> D:\\NewReels\\)
    - 優先使用 `ffmpeg` 將 `.mp3` 解碼為 16kHz 單聲道 `s16le` PCM（容錯度高於 `libmpg123`）；若退回 `librosa` 或 `soundfile`，同步遮蔽底層 C 層 `stderr`（包含 `mpg123` / `libsndfile` 警告）。
 2. **精準對應 `D:\\NewReels\\` 資料夾結構**：
    - 支援 `local_audio_file`、`audio_file`、`local_video_file`、`video_file`、`video_id`、`id`、`shortcode` 與 JSON 檔名等多種鍵值比對。
-   - 在 `D:\\NewReels`、`D:\\reels`、`D:\\Reels`（含子資料夾）中尋找有效 `.mp3`，並將估算後的逐字稿與 timestamp 儲存到對應的 `D:\\NewReels\\<對應資料夾>\\<stem>_transcript.json`。
+   - 在 `D:\\NewReels`（含子資料夾）中尋找有效 `.mp3`，並將估算後的逐字稿與 timestamp 儲存到對應的 `D:\\NewReels\\<對應資料夾>\\<stem>_transcript.json`。
 3. **安靜彙總統計**：
    - 預設關閉逐筆錯誤洗版（`VERBOSE_ERRORS = False`），批次結束時統一印出總筆數、成功數、缺 transcript 數、缺/空音檔數與損毀無法解碼數。
 """
 
 import os
 import re
+import sys
 import json
 import math
 import shutil
@@ -23,6 +24,12 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 import numpy as np
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import NEW_REELS_DIR, NEW_REELS_DATA_DIR
 
 try:
     import librosa
@@ -468,8 +475,8 @@ def _resolve_mp3_and_target_dir(
 
 
 def batch_export_to_new_reels(
-    reels_data_dir: str = r"D:\reelsData",
-    new_reels_dir: str = r"D:\NewReels",
+    reels_data_dir: str = str(NEW_REELS_DATA_DIR),
+    new_reels_dir: str = str(NEW_REELS_DIR),
     extra_audio_dirs: list = None,
     save_plain_txt_alongside: bool = False,
 ):
@@ -485,7 +492,7 @@ def batch_export_to_new_reels(
             if p not in audio_search_dirs:
                 audio_search_dirs.append(p)
     else:
-        for cand in (Path(r"D:\reels"), Path(r"D:\Reels"), new_reels_root):
+        for cand in (NEW_REELS_DIR, new_reels_root):
             if cand not in audio_search_dirs:
                 audio_search_dirs.append(cand)
 
@@ -566,8 +573,8 @@ def batch_export_to_new_reels(
 
 if __name__ == "__main__":
     batch_export_to_new_reels(
-        reels_data_dir=r"D:\reelsData",
-        new_reels_dir=r"D:\NewReels",
-        extra_audio_dirs=[r"D:\NewReels"],
+        reels_data_dir=str(NEW_REELS_DATA_DIR),
+        new_reels_dir=str(NEW_REELS_DIR),
+        extra_audio_dirs=[str(NEW_REELS_DIR)],
         save_plain_txt_alongside=False,
     )

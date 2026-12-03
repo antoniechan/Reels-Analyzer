@@ -23,17 +23,22 @@ from apify_client import ApifyClient
 # 預設路徑與環境設定
 # ---------------------------------------------------------------------------
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-ENV_PATH = PROJECT_ROOT / ".env"
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import ROOT_DIR, ACCOUNT_PROC_DIR, NEW_REELS_DATA_DIR
+
+ENV_PATH = ROOT_DIR / ".env"
 if ENV_PATH.exists():
     load_dotenv(dotenv_path=ENV_PATH)
 else:
     load_dotenv()
 
 # 預設目標資料夾（裝有 <account_id>.json 的目錄，可透過命令列參數覆蓋）
-DEFAULT_TARGET_DIR = Path(r"D:\reelsData")
+DEFAULT_TARGET_DIR = NEW_REELS_DATA_DIR
 
 # 輸出報表檔案
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = ACCOUNT_PROC_DIR
 OUTPUT_JSON = BASE_DIR / "accounts_followers.json"
 OUTPUT_CSV = BASE_DIR / "accounts_followers.csv"
 

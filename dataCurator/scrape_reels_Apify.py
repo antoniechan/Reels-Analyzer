@@ -8,6 +8,7 @@ Instagram Reels Apify Scraper Integration
 """
 
 import os
+import sys
 import json
 from pathlib import Path
 from apify_client import ApifyClient
@@ -15,7 +16,12 @@ from dotenv import load_dotenv
 
 # 載入專案的 .env 以讀取 APIFY_API_TOKEN
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-ENV_PATH = PROJECT_ROOT / ".env"
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import ROOT_DIR, DATA_CURATOR_DIR
+
+ENV_PATH = ROOT_DIR / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 # ---------------------------------------------------------------------------
@@ -29,7 +35,7 @@ SKIP_TRIAL_REELS = True
 SKIP_PINNED_REELS = False
 INCLUDE_SHARES_COUNT = True
 
-OUTPUT_DIR = Path(__file__).resolve().parent / "raw_data"
+OUTPUT_DIR = DATA_CURATOR_DIR / "raw_data"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 

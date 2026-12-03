@@ -40,7 +40,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from config import ROOT_DIR, NEW_REELS_DIR, NEW_REELS_DATA_DIR, VIDEO_PROC_DIR
+from config import ROOT_DIR, NEW_REELS_DIR, NEW_REELS_DATA_DIR, MODEL_FILE_NAME, DATA_CURATOR_DIR
 from dataProcessing.sensevoice_engine import transcribe_chinese_with_sensevoice
 
 # 載入環境變數
@@ -48,7 +48,7 @@ ENV_PATH = ROOT_DIR / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 # 模型與服務端點
-FACE_MODEL_PATH = str(VIDEO_PROC_DIR / "face_landmarker.task")
+FACE_MODEL_PATH = str(MODEL_FILE_NAME)
 EVALUATOR_ENDPOINT = "https://reelsanalyzercuratorservice.netlify.app/.netlify/functions/evaluate_reels"
 
 # ---------------------------------------------------------------------------
@@ -68,7 +68,7 @@ TARGET_WIDTH = 720                  # 影片寬度標準規格
 TARGET_HEIGHT = 1280                # 影片高度標準規格
 
 # 3. 目錄結構
-RAW_DATA_DIR = Path(__file__).resolve().parent / "raw_data"
+RAW_DATA_DIR = DATA_CURATOR_DIR / "raw_data"
 RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_REELS_DIR = NEW_REELS_DIR
 OUTPUT_REELS_DATA_DIR = NEW_REELS_DATA_DIR
@@ -76,7 +76,7 @@ OUTPUT_REELS_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_REELS_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # 匯總報表檔案
-SUMMARY_REPORT_FILE = Path(__file__).resolve().parent / "curated_summary.json"
+SUMMARY_REPORT_FILE = DATA_CURATOR_DIR / "curated_summary.json"
 
 REQUEST_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
@@ -486,7 +486,7 @@ def main():
             return
 
     # 2. 取得 accounts.txt 路徑
-    default_txt = Path(__file__).resolve().parent / "accounts.txt"
+    default_txt = DATA_CURATOR_DIR / "accounts.txt"
     if len(sys.argv) > 1:
         txt_path = Path(sys.argv[1].strip('"').strip("'"))
     elif default_txt.exists():

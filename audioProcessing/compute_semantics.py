@@ -15,9 +15,15 @@ import csv
 import json
 import math
 import re
+import sys
 from pathlib import Path
 import numpy as np
-from config import NEW_REELS_DIR
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import ROOT_DIR, AUDIO_PROC_DIR, NEW_REELS_DIR, HF_MODELS_DIR
 
 try:
     import torch
@@ -27,16 +33,8 @@ except ImportError:
     HAS_TRANSFORMERS = False
 
 
-def _find_project_root() -> Path:
-    here = Path(__file__).resolve().parent
-    for cand in (here, here.parent, Path.cwd()):
-        if (cand / "audioProcessing").exists() or (cand / "config.py").exists() or (cand / "pyproject.toml").exists():
-            return cand
-    return here
-
-
 def _default_summary_csv() -> Path:
-    return _find_project_root() / "audioProcessing" / "semantic_features_summary.csv"
+    return AUDIO_PROC_DIR / "semantic_features_summary.csv"
 
 
 def _discover_model_candidates() -> list:
@@ -51,9 +49,9 @@ def _discover_model_candidates() -> list:
             candidates.append(s)
 
     search_roots = [
-        Path(r"D:\hf_models"),
-        _find_project_root() / "audioProcessing",
-        _find_project_root(),
+        HF_MODELS_DIR,
+        AUDIO_PROC_DIR,
+        ROOT_DIR,
     ]
 
     for root in search_roots:
@@ -347,7 +345,7 @@ def analyze_transcript_semantics(doc: dict, encoder: MultilingualSemanticEncoder
 
 
 def batch_analyze_new_reels_semantics(
-    new_reels_dir: str = r"D:\NewReels",
+    new_reels_dir: str = str(NEW_REELS_DIR),
     model_candidates=None,
     summary_csv_path: str = None,
     batch_size: int = 64,

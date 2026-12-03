@@ -12,15 +12,14 @@ import torch.nn.functional as F
 import torchaudio
 import torchaudio.transforms as T
 import torchvision.models as models
-from config import DEFAULT_REELS_DIR, REELS_DATA_DIR, DATA_PROC_DIR, AUDIO_PROC_DIR, NEW_REELS_DIR
+from config import REELS_DATA_DIR, DEFAULT_REELS_CLASS_JSON, AUDIO_PROC_DIR, NEW_REELS_DIR
 
 warnings.filterwarnings("ignore")
 
 # 預設路徑設定
-# DEFAULT_REELS_AUDIO_DIR = DEFAULT_REELS_DIR
 DEFAULT_REELS_AUDIO_DIR = str(NEW_REELS_DIR)
 DEFAULT_TRANSCRIPT_DATA_DIR = str(REELS_DATA_DIR)
-DEFAULT_VIDEO_CLASSIFICATION_JSON = str(DATA_PROC_DIR / "reels_classification_summary.json")
+DEFAULT_VIDEO_CLASSIFICATION_JSON = str(DEFAULT_REELS_CLASS_JSON)
 OUTPUT_JSON_DIR = str(AUDIO_PROC_DIR)
 
 # ==============================================================================
@@ -611,7 +610,7 @@ def collect_audio_tasks(
     class_lookup: dict,
     target_tier: str = "all",
 ) -> list:
-    """掃描 D:\reels 下所有有效音訊檔，配對本地 Transcript 與影片分組"""
+    """掃描 D:\\NewReels 下所有有效音訊檔，配對本地 Transcript 與影片分組"""
     target_tier = target_tier.lower()
     tasks = []
     missing_tx_count = 0

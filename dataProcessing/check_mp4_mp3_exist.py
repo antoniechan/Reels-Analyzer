@@ -12,13 +12,20 @@ D:\\NewReels 檔案完整性與連續編號稽核腳本
 """
 
 import re
+import sys
 import json
 from pathlib import Path
 from collections import defaultdict
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import NEW_REELS_DIR, DATA_PROC_DIR
+
 # 目標根目錄
-TARGET_ROOT = Path(r"D:\NewReels")
-REPORT_PATH = Path(__file__).resolve().parent / "video_audio_audit_report.json"
+TARGET_ROOT = NEW_REELS_DIR
+REPORT_PATH = DATA_PROC_DIR / "video_audio_audit_report.json"
 
 # 匹配標準檔名：video_001.mp4 或 video_001.mp3
 FILENAME_PATTERN = re.compile(r"^video_(\d{3})\.(mp4|mp3)$", re.IGNORECASE)

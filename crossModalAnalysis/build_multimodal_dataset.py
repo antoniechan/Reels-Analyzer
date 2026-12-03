@@ -31,6 +31,7 @@ import pandas as pd
 from config import (
     NEW_REELS_DIR,
     DATA_PROC_DIR,
+    DEFAULT_REELS_CLASS_JSON,
     VIDEO_PROC_DIR,
     AUDIO_PROC_DIR,
 )
@@ -496,7 +497,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--class_json",
         type=str,
-        default=str(DATA_PROC_DIR / "reels_classification_summary.json"),
+        default=str(DEFAULT_REELS_CLASS_JSON),
         help="影片分類與去偏誤分數 JSON 路徑",
     )
     parser.add_argument(

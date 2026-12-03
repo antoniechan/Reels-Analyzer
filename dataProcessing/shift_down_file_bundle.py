@@ -99,7 +99,7 @@ def shift_down_files(folder_path: str, threshold_num: int, execute: bool = False
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="將指定資料夾中大於指定門檻值的 video 系列檔案編號全部減 1")
-    parser.add_argument("--dir", type=str, required=True, help="資料夾路徑 (例如: D:\\reels\\anminclinic)")
+    parser.add_argument("--dir", type=str, required=True, help="資料夾路徑 (例如: D:\\NewReels\\anminclinic)")
     parser.add_argument("--above", type=int, required=True, help="指定數字門檻 (例如: 4，則所有 > 004 的編號都會減 1)")
     parser.add_argument("--yes", action="store_true", help="略過人工確認，直接執行")
     args = parser.parse_args()

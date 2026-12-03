@@ -22,14 +22,14 @@ import pandas as pd
 
 from config import (
     AUDIO_PROC_DIR,
-    DATA_PROC_DIR,
+    DEFAULT_REELS_CLASS_JSON,
     CROSS_MODAL_PROC_DIR,
     NEW_REELS_DIR,
 )
 
 DEFAULT_AUDIO_JSON = AUDIO_PROC_DIR / "dual_stream_audio_saliency_all_records.json"
 DEFAULT_CM_CSV = Path(CROSS_MODAL_PROC_DIR) / "cross_modal_dataset.csv"
-DEFAULT_CLASS_JSON = DATA_PROC_DIR / "reels_classification_summary.json"
+DEFAULT_CLASS_JSON = DEFAULT_REELS_CLASS_JSON
 OUTPUT_CSV = Path(CROSS_MODAL_PROC_DIR) / "excluded_4_videos_diagnosis.csv"
 
 

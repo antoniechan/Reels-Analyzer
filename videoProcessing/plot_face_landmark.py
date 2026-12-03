@@ -15,10 +15,10 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.append(str(ROOT_DIR))
 
-from config import VIDEO_PROC_DIR
+from config import MODEL_FILE_NAME as CONFIG_MODEL_FILE_NAME
 
 # 預設模型下載連結與檔名
-MODEL_FILE_NAME = str(VIDEO_PROC_DIR / "face_landmarker.task")
+MODEL_FILE_NAME = str(CONFIG_MODEL_FILE_NAME)
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
 
 # 取得 MediaPipe 標準 468 點臉部三角網格拓撲 (FACEMESH_TESSELATION)

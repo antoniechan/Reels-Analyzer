@@ -32,20 +32,20 @@ from dotenv import load_dotenv
 import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
-from config import ROOT_DIR, NEW_REELS_DIR, NEW_REELS_DATA_DIR, VIDEO_PROC_DIR
-from dataProcessing.sensevoice_engine import transcribe_chinese_with_sensevoice
-
 # 將專案根目錄加入 Python 搜尋路徑
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import ROOT_DIR, NEW_REELS_DIR, NEW_REELS_DATA_DIR, MODEL_FILE_NAME, DATA_CURATOR_DIR
+from dataProcessing.sensevoice_engine import transcribe_chinese_with_sensevoice
 
 # 載入專案環境設定與 .env
 ENV_PATH = ROOT_DIR / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 # 定義人臉模型路徑
-FACE_MODEL_PATH = str(VIDEO_PROC_DIR / "face_landmarker.task")
+FACE_MODEL_PATH = str(MODEL_FILE_NAME)
 
 # Netlify Serverless 審核端點
 EVALUATOR_ENDPOINT = "https://reelsanalyzercuratorservice.netlify.app/.netlify/functions/evaluate_reels"
@@ -550,7 +550,7 @@ def main():
     # else:
     #     target_folder_str = input("👉 請輸入裝有多個帳號 .json 的資料夾路徑: ").strip('"').strip("'")
 
-    target_folder_str =  Path(__file__).resolve().parent / "raw_data"
+    target_folder_str = DATA_CURATOR_DIR / "raw_data"
     target_folder = Path(target_folder_str)
     if not target_folder.exists() or not target_folder.is_dir():
         print(f"[-] 找不到指定目錄: {target_folder}")

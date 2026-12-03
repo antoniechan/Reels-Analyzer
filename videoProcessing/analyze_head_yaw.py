@@ -7,13 +7,13 @@ import pandas as pd
 from scipy import stats
 import matplotlib.pyplot as plt
 import seaborn as sns
-from config import VIDEO_PROC_DIR, DATA_PROC_DIR, DEFAULT_REELS_DIR
+from config import VIDEO_PROC_DIR, DEFAULT_REELS_CLASS_JSON, NEW_REELS_DIR
 
 # 中文字型設定
 plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
-DEFAULT_CLASS_JSON = str(DATA_PROC_DIR / "reels_classification_summary.json")
+DEFAULT_CLASS_JSON = str(DEFAULT_REELS_CLASS_JSON)
 OUTPUT_DIR = str(VIDEO_PROC_DIR)
 
 TIER_ORDER = ["good", "neutral", "bad"]
@@ -110,7 +110,7 @@ def process_video_face_json(face_json_path: str):
     }
 
 
-def analyze_all_tiers_yaw(root_dir=DEFAULT_REELS_DIR, class_json=DEFAULT_CLASS_JSON, output_dir=OUTPUT_DIR):
+def analyze_all_tiers_yaw(root_dir=NEW_REELS_DIR, class_json=DEFAULT_CLASS_JSON, output_dir=OUTPUT_DIR):
     os.makedirs(output_dir, exist_ok=True)
     lookup = load_video_tier_lookup(class_json)
 
@@ -288,7 +288,7 @@ def analyze_all_tiers_yaw(root_dir=DEFAULT_REELS_DIR, class_json=DEFAULT_CLASS_J
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="分析不同 Video Tier 的頭部水平偏轉角 (Head Yaw Angle)")
-    parser.add_argument("--dir", type=str, default=DEFAULT_REELS_DIR, help="Reels 根目錄路徑")
+    parser.add_argument("--dir", type=str, default=str(NEW_REELS_DIR), help="Reels 根目錄路徑")
     parser.add_argument("--class_json", type=str, default=DEFAULT_CLASS_JSON, help="影片分類 JSON 路徑")
     parser.add_argument("--out_dir", type=str, default=OUTPUT_DIR, help="分析結果輸出目錄")
     args = parser.parse_args()

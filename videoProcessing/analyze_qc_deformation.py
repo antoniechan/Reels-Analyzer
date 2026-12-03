@@ -4,9 +4,9 @@ import json
 import time
 import argparse
 import numpy as np
-from config import DEFAULT_REELS_DIR, DATA_PROC_DIR, VIDEO_PROC_DIR
+from config import NEW_REELS_DIR, DEFAULT_REELS_CLASS_JSON, VIDEO_PROC_DIR
 
-VIDEO_SUMMARY_JSON = str(DATA_PROC_DIR / "reels_classification_summary.json")
+VIDEO_SUMMARY_JSON = str(DEFAULT_REELS_CLASS_JSON)
 OUTPUT_STATS_JSON = (VIDEO_PROC_DIR / "qc_deformation_stats.json")
 
 NUM_VERTICES = 468
@@ -258,7 +258,7 @@ def compute_and_save_all_stats(root_dir: str, class_json: str, output_json: str,
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="全頂點形變兩階段統計計算並輸出 JSON 檔")
-    parser.add_argument("--dir", type=str, default=DEFAULT_REELS_DIR, help="Reels 根目錄路徑")
+    parser.add_argument("--dir", type=str, default=str(NEW_REELS_DIR), help="Reels 根目錄路徑")
     parser.add_argument("--class_json", type=str, default=VIDEO_SUMMARY_JSON, help="影片分類 JSON 路徑")
     parser.add_argument("--output_json", type=str, default=OUTPUT_STATS_JSON, help="輸出的全頂點統計 JSON 路徑")
     parser.add_argument("--max_videos", type=int, default=None, help="限制處理檔案數 (測試用)")

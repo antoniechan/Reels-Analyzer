@@ -21,10 +21,16 @@ from collections import Counter
 # ---------------------------------------------------------------------------
 # 過濾參數設定（與 batch_scrape_and_curate.py 保持一致）
 # ---------------------------------------------------------------------------
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import DATA_CURATOR_DIR
+
 START_DATE = None   # 發布日期下限 (早於此日期視為不符；設為 None 則不檢查下限)
 CUTOFF_DATE = "2026-10-01"   # 發布日期上限 (晚於此日期視為不符；設為 None 則不檢查上限)
 
-RAW_DATA_DIR = Path(__file__).resolve().parent / "raw_data"
+RAW_DATA_DIR = DATA_CURATOR_DIR / "raw_data"
 
 
 def load_raw_json(json_path: Path) -> list:

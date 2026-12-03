@@ -4,11 +4,10 @@ import json
 import argparse
 import numpy as np
 import matplotlib.pyplot as plt
-from config import DEFAULT_REELS_DIR, DATA_PROC_DIR, NEW_REELS_DIR
+from config import DEFAULT_REELS_CLASS_JSON, NEW_REELS_DIR
 
-# DEFAULT_DIR = DEFAULT_REELS_DIR
 DEFAULT_DIR = NEW_REELS_DIR
-VIDEO_SUMMARY_JSON = str(DATA_PROC_DIR / "reels_classification_summary.json")
+VIDEO_SUMMARY_JSON = str(DEFAULT_REELS_CLASS_JSON)
 
 
 def load_qc_data(qc_json_path):

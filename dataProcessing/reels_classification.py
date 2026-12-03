@@ -3,14 +3,14 @@ import glob
 import json
 import argparse
 import numpy as np
-from config import REELS_DATA_DIR, DEFAULT_REELS_DIR, ACCOUNT_PROC_DIR, DATA_PROC_DIR
+from config import REELS_DATA_DIR, NEW_REELS_DIR, ACCOUNT_PROC_DIR, DEFAULT_REELS_CLASS_JSON
 
 # 預設路徑設定
 ACCOUNTS_DATA_DIR = REELS_DATA_DIR
-REELS_DIR = DEFAULT_REELS_DIR
+REELS_DIR = NEW_REELS_DIR
 ACCOUNT_SUMMARY_JSON = str(ACCOUNT_PROC_DIR / "account_classification_summary.json")
 FOLLOWERS_JSON = str(ACCOUNT_PROC_DIR / "accounts_followers.json")
-OUTPUT_VIDEO_JSON = str(DATA_PROC_DIR / "reels_classification_summary.json")
+OUTPUT_VIDEO_JSON = str(DEFAULT_REELS_CLASS_JSON)
 
 
 # ==============================================================================

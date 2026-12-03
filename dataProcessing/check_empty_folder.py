@@ -16,9 +16,15 @@ import sys
 import json
 from pathlib import Path
 
-TARGET_ROOT = Path(r"D:\NewReels")
-OUTPUT_TXT = Path(__file__).resolve().parent / "empty_accounts.txt"
-OUTPUT_JSON = Path(__file__).resolve().parent / "empty_subfolders_report.json"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import NEW_REELS_DIR, DATA_PROC_DIR
+
+TARGET_ROOT = NEW_REELS_DIR
+OUTPUT_TXT = DATA_PROC_DIR / "empty_accounts.txt"
+OUTPUT_JSON = DATA_PROC_DIR / "empty_subfolders_report.json"
 
 
 def check_empty_subfolders(root_dir: Path, auto_delete: bool = False):

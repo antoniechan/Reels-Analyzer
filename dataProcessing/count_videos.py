@@ -10,14 +10,21 @@ D:\\NewReels 子資料夾影片數量統計工具 (Subfolder Video Counter)
 4. 將統計結果同步匯出為 JSON 報表與 CSV 表格（皆依字母順序排列）。
 """
 
+import sys
 import json
 from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import NEW_REELS_DIR, DATA_PROC_DIR
+
 # 目標根目錄
-TARGET_ROOT = Path(r"D:\NewReels")
+TARGET_ROOT = NEW_REELS_DIR
 
 # 輸出報表路徑（儲存於腳本同目錄下）
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = DATA_PROC_DIR
 REPORT_JSON = BASE_DIR / "video_counts.json"
 
 # 支援計算的視訊副檔名

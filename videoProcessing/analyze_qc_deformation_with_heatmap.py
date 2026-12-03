@@ -7,12 +7,12 @@ import argparse
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
-from config import DATA_PROC_DIR, VIDEO_PROC_DIR, NEW_REELS_DIR
+from config import DEFAULT_REELS_CLASS_JSON, VIDEO_PROC_DIR, NEW_REELS_DIR
 
 plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
-VIDEO_SUMMARY_JSON = str(DATA_PROC_DIR / "reels_classification_summary.json")
+VIDEO_SUMMARY_JSON = str(DEFAULT_REELS_CLASS_JSON)
 OUTPUT_STATS_JSON = str(VIDEO_PROC_DIR / "qc_deformation_stats.json")
 
 NUM_VERTICES = 468

@@ -23,13 +23,13 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from config import (
-    DATA_PROC_DIR,
+    DEFAULT_REELS_CLASS_JSON,
     AUDIO_PROC_DIR,
     NEW_REELS_DIR,
     TRANSFORMER_DIR,
 )
 
-DEFAULT_CLASS_JSON = DATA_PROC_DIR / "reels_classification_summary.json"
+DEFAULT_CLASS_JSON = DEFAULT_REELS_CLASS_JSON
 DEFAULT_AUDIO_JSON = AUDIO_PROC_DIR / "dual_stream_audio_saliency_all_records.json"
 OUTPUT_DIR = Path(TRANSFORMER_DIR) / "transformer_engine"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

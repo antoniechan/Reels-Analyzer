@@ -4,7 +4,7 @@
 Visual Color & Lighting Feature Extractor for Reels Analysis (Resumable & Safe Overwrite)
 ----------------------------------------------------------------------------------------
 功能：
-1. 將輸出的 *_color_lighting.json 直接儲存在 D:\\reels 中各影片所屬的對應子資料夾內 (比照 _qc.json, _face.json)。
+1. 將輸出的 *_color_lighting.json 直接儲存在 D:\\NewReels 中各影片所屬的對應子資料夾內 (比照 _qc.json, _face.json)。
 2. 自動跳過已提取成功的影片 (支援 Ctrl+C 中斷後隨時接續執行)。
 3. 提供 --overwrite 參數供使用者決定是否強制重新計算。
 4. 支援 --max_videos 限制處理上限。
@@ -22,12 +22,12 @@ import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 import urllib.request
-from config import VIDEO_PROC_DIR, DEFAULT_REELS_DIR, NEW_REELS_DIR
+from config import MODEL_FILE_NAME, NEW_REELS_DIR
 
 # ---------------------------------------------------------------------------
 # 1. 動態定位專案根目錄與設定路徑
 # ---------------------------------------------------------------------------
-MODEL_FILE = VIDEO_PROC_DIR / "face_landmarker.task"
+MODEL_FILE = MODEL_FILE_NAME
 
 # 1. 檢查模型檔是否存在，若無則自動下載官方模型
 if not MODEL_FILE.exists() or MODEL_FILE.stat().st_size < 1000:

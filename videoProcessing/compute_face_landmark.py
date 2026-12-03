@@ -20,14 +20,14 @@ import numpy as np
 import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
-from config import VIDEO_PROC_DIR, DATA_PROC_DIR, DEFAULT_REELS_DIR, NEW_REELS_DIR
+from config import MODEL_FILE_NAME as CONFIG_MODEL_FILE_NAME, DEFAULT_REELS_CLASS_JSON, NEW_REELS_DIR
 
 # ---------------------------------------------------------------------------
 # 常數與路徑設定
 # ---------------------------------------------------------------------------
-MODEL_FILE_NAME = str(VIDEO_PROC_DIR / "face_landmarker.task")
+MODEL_FILE_NAME = str(CONFIG_MODEL_FILE_NAME)
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
-DEFAULT_VIDEO_CLASS_JSON = str(DATA_PROC_DIR / "reels_classification_summary.json")
+DEFAULT_VIDEO_CLASS_JSON = str(DEFAULT_REELS_CLASS_JSON)
 
 # MediaPipe Face Mesh 中不受表情牽動的解剖剛性錨點 (Rigid Anchors)
 RIGID_ANCHOR_INDICES = [
@@ -247,7 +247,7 @@ def process_and_align_video(video_path: str, landmarker, class_info: dict = None
 # 3. 批次處理主程序
 # ---------------------------------------------------------------------------
 def batch_extract_and_align(
-    root_dir=DEFAULT_REELS_DIR,
+    root_dir=NEW_REELS_DIR,
     model_path=MODEL_FILE_NAME,
     class_json_path=DEFAULT_VIDEO_CLASS_JSON,
     target_tier="all",

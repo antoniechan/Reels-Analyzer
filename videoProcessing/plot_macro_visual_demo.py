@@ -19,8 +19,8 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.append(str(ROOT_DIR))
 
 try:
-    from config import VIDEO_PROC_DIR
-    DEFAULT_MODEL_PATH = str(VIDEO_PROC_DIR / "face_landmarker.task")
+    from config import MODEL_FILE_NAME
+    DEFAULT_MODEL_PATH = str(MODEL_FILE_NAME)
 except ImportError:
     DEFAULT_MODEL_PATH = str(Path(__file__).resolve().parent / "face_landmarker.task")
 

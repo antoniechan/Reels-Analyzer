@@ -14,12 +14,19 @@ D:\\reelsData 欄位完整性檢查腳本 (Check "sharesCount" Field)
 """
 
 import re
+import sys
 import json
 from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import NEW_REELS_DATA_DIR, DATA_PROC_DIR
+
 # 目標目錄
-TARGET_DIR = Path(r"D:\reelsData")
-REPORT_PATH = Path(__file__).resolve().parent / "reelsdata_sharescount_audit.json"
+TARGET_DIR = NEW_REELS_DATA_DIR
+REPORT_PATH = DATA_PROC_DIR / "reelsdata_sharescount_audit.json"
 
 # 目標檢查欄位名稱
 TARGET_FIELD = "sharesCount"

@@ -79,7 +79,7 @@ def rename_files(folder_path: str, old_num: str, new_num: str, execute: bool = F
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="批次修改指定資料夾內特定數字的 video 系列附屬檔案名稱")
-    parser.add_argument("--dir", type=str, required=True, help="檔案所在的資料夾路徑 (例如: D:\\reels\\anminclinic)")
+    parser.add_argument("--dir", type=str, required=True, help="檔案所在的資料夾路徑 (例如: D:\\NewReels\\anminclinic)")
     parser.add_argument("--old_num", type=str, required=True, help="欲更改的原數字 (例如: 002 或 2)")
     parser.add_argument("--new_num", type=str, required=True, help="新的數字 (例如: 005 或 5)")
     parser.add_argument("--yes", action="store_true", help="略過人工確認，直接執行")

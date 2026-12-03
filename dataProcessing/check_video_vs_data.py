@@ -15,13 +15,19 @@ D:\\reelsData 與 D:\\NewReels 雙向一致性對賬腳本 (Cross-Check Reconcil
 """
 
 import re
+import sys
 import json
 from pathlib import Path
 from collections import Counter
 
-REELS_DATA_DIR = Path(r"D:\reelsData")
-NEW_REELS_DIR = Path(r"D:\NewReels")
-REPORT_PATH = Path(__file__).resolve().parent / "reconciliation_report.json"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config import NEW_REELS_DATA_DIR, NEW_REELS_DIR, DATA_PROC_DIR
+
+REELS_DATA_DIR = NEW_REELS_DATA_DIR
+REPORT_PATH = DATA_PROC_DIR / "reconciliation_report.json"
 
 
 def load_json_safe(json_path: Path):

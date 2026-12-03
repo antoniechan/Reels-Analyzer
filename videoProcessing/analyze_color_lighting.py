@@ -19,12 +19,12 @@ import pandas as pd
 from scipy import stats
 import matplotlib.pyplot as plt
 import seaborn as sns
-from config import VIDEO_PROC_DIR, DATA_PROC_DIR, AUDIO_PROC_DIR, NEW_REELS_DIR
+from config import VIDEO_PROC_DIR, DEFAULT_REELS_CLASS_JSON, NEW_REELS_DIR
 
 plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
-DEFAULT_CLASS_JSON = DATA_PROC_DIR / "reels_classification_summary.json"
+DEFAULT_CLASS_JSON = DEFAULT_REELS_CLASS_JSON
 OUTPUT_DIR = VIDEO_PROC_DIR / "color_lighting_analysis"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 

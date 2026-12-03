@@ -23,11 +23,13 @@ AUDIO_PROC_DIR = ROOT_DIR / "audioProcessing"
 DATA_PROC_DIR = ROOT_DIR / "dataProcessing"
 CROSS_MODAL_PROC_DIR = ROOT_DIR / "crossModalAnalysis"
 TRANSFORMER_DIR = ROOT_DIR / "crossModalTransformer"
+DATA_CURATOR_DIR = ROOT_DIR / "dataCurator"
 
 # 3. 常用檔案路徑常數
-DEFAULT_REELS_DIR = Path(r"D:\reels")
+DEFAULT_REELS_DIR = Path(r"D:\NewReels")
 NEW_REELS_DIR = Path(r"D:\NewReels")
 NEW_REELS_DATA_DIR = Path(r"D:\reelsData")
+HF_MODELS_DIR = Path(r"D:\hf_models")
 DEFAULT_REELS_CLASS_JSON = DATA_PROC_DIR / "reels_classification_summary.json"
 MODEL_FILE_NAME = VIDEO_PROC_DIR / "face_landmarker.task"
 CANONICAL_TRIANGLES_FILE = VIDEO_PROC_DIR / "canonical_face_triangles.npy"
