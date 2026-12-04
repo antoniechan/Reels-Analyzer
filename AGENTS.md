@@ -47,6 +47,7 @@
 - [x] **Transformer 訓練與特徵剪枝**：完成 33 維三分類、特徵歸因與剪枝實驗（`feature_pruning_33d/`），以及 14 維二分類（GOOD vs. BAD）訓練與消融稽核（`pruned_binary_14d/`）。
 - [x] **全專案路徑標準化與拼字修復（Commit `f3c7f55`）**：修復 `transformer_engine_all_featuers` 拼字，統一全專案 35 支 Python 腳本改用 `config.py` 常數，並將所有 `D:\reels` 替換為 `D:\NewReels`。
 - [x] **建立跨裝置 Inter-Agent 交接文件**：建立根目錄 `AGENTS.md`。
+- [x] **升級 `crossModalTransformer/diagnose_reel_video.py` 多維度診斷與互動式視窗**：支援同一區段列出所有需修改特徵、全繁中可讀指標名稱（不顯示特徵代號）、綜合評分過低時觸發 B-Roll 切鏡指引，以及計算後自動開啟左影片播放／右同步特徵軌跡與時間指針的桌面互動視窗（含 `--no-gui` 選項）。
 
 ### 進行中／待辦與潛在後續任務
 - [ ] **將 14 維二分類模型整合進診斷工具（視後續需求決定）**：目前 `crossModalTransformer/diagnose_reel_video.py` 仍載入 33 維三分類模型（`transformer_engine_all_features/`），尚未整合最新的 14 維剪枝二分類模型（`pruned_binary_14d/`）。
@@ -97,6 +98,41 @@
 ```
 
 ---
+
+### 2026-12-04 — 修復 `ReelsDiagnosticViewer` 播放鍵秒停 Bug 並優化順向跳幀解碼
+- **基準 Commit**：`40f7c0e`（接續前次未提交工作區改動）
+- **完成項目**：
+  - 根因：`tk.Scale.set()` 會透過 Tcl `after_idle` **非同步**觸發 `command=_on_scrubber_move`，導致原本 `seek_to()` 內同步設還原的 `_suppress_scale_cb` 旗標失效，進而在播放開始數幀後誤呼叫 `pause()`。
+  - 改以滑鼠拖曳狀態旗標 `_user_scrubbing` 搭配 `<ButtonPress-1>` / `<ButtonRelease-1>` 事件與 `after_idle(_end_user_scrub)` 控制，徹底隔離程式自動推進時間軸與使用者手動拖曳；同時於 `tk.Scale` 加上 `takefocus=0` 避免搶佔空白鍵／方向鍵焦點。
+  - 優化 `_render_video_frame()`：順向播放有小幅掉幀（`1 <= delta <= 10`）時改用 `cap.grab()` 推進後再 `cap.read()`，避免頻繁呼叫 `CAP_PROP_POS_FRAMES` 造成 H.264 關鍵幀尋址卡頓。
+- **主要異動檔案**：
+  - `crossModalTransformer/diagnose_reel_video.py`：修正 `ReelsDiagnosticViewer` 時間軸回呼邏輯與順向跳幀讀取。
+  - `AGENTS.md`：新增本次修正紀錄。
+- **驗證結果**：
+  - 使用專案 Python 3.12 虛擬環境（`C:\Users\Anthony\Documents\GitHub\reelsAnalyzer\.venv\Reels-Analyzer\python\Scripts\python.exe`）執行 `py_compile` 通過。
+  - 以 `D:\NewReels\aranthnh\video_001.mp4` 執行 `ReelsDiagnosticViewer` 播放與拖曳實測（exit code 0）：
+    - 播放 1.6s 後：`is_playing=True, current_time=1.617s, last_read_frame=49`
+    - 模擬拖曳至 15.0s：`is_playing=False, current_time=15.000s`
+    - 從 15.0s 續播 0.6s：`is_playing=True, current_time=15.576s, last_read_frame=467`
+- **給下一位 Agent 的交接備忘**：
+  - 使用 Tkinter `Scale` 搭配自動播放時間軸時，務必區分使用者事件（`<ButtonPress-1>` / `<ButtonRelease-1>`）與 `Scale.set()` 的非同步 `after_idle` 回呼，避免類似誤暫停問題。
+
+### 2026-12-04 — 升級 `diagnose_reel_video.py` 多維度診斷、繁中特徵名稱與互動式同步播放視窗
+- **基準 Commit**：`40f7c0e`
+- **完成項目**：
+  - 建立索引對齊的 33 維繁體中文特徵詮釋表 `FEATURE_SPECS`（`0..32`）與 `get_feature_spec()`，確保終端機、JSON 報告與桌面 UI 僅顯示人類可讀中文特徵名稱與建議，不暴露內部特徵代號。
+  - 新增 `build_multifeature_diagnostics()`：自動抽出全片普遍失分項目（`>= 85%` 時長低於門檻），並於每個需關注時間區段**列出全部需修改的局部特徵**（含均值低於 `--feat-threshold` 或過半秒數失分且區段均值 `< -0.5`），不截斷只留單一瓶頸；當綜合評分 `S(t) < --threshold` 時觸發明確的 B-Roll 切鏡指引。
+  - 新增桌面互動式視窗 `ReelsDiagnosticViewer` / `launch_diagnostic_viewer()`（`Tkinter` + `PIL.ImageTk` + `FigureCanvasTkAgg`）：左欄提供原影片預覽、播放／暫停／重播／時間軸拉桿與當前秒數多維度修改提示；右欄提供 5 個分頁（總覽圖表、8 項視覺光影、5 區臉部微表情、5 項聲學與語意、可點擊跳轉的完整診斷處方清單），所有 Magnitude vs Time 圖表皆附同步移動時間指針並支援點擊跳轉；另提供 `--no-gui` 旗標供純無頭執行。
+- **主要異動檔案**：
+  - `crossModalTransformer/diagnose_reel_video.py`：升級多維度診斷引擎、中文報表／JSON／圖表輸出與 `ReelsDiagnosticViewer` 桌面 GUI。
+  - `AGENTS.md`：更新進度與本次交接日誌。
+- **驗證結果**：
+  - 使用專案 Python 3.12 虛擬環境（`C:\Users\Anthony\Documents\GitHub\reelsAnalyzer\.venv\Reels-Analyzer\python\Scripts\python.exe`）執行 `py_compile` 通過。
+  - 以 `D:\NewReels\aranthnh\video_001.mp4` 執行端到端 `--no-gui` 實測（exit code 0）：成功預測 `NEUTRAL`、檢出 2 項全片通用項目與 19 個分段（單段最多同時列出 20–21 項特徵修改處方及 3 段 DP B-Roll 排程），並通過程式化 JSON 稽核（0 筆原始特徵代號外洩、0 筆正 Z-score 誤報）。
+  - 執行 `ReelsDiagnosticViewer` 煙霧測試（涵蓋全 5 分頁切換、時間跳轉、播放／暫停切換與資源釋放），`GUI smoke test passed across all 5 tabs!`（exit code 0）。
+- **給下一位 Agent 的交接備忘**：
+  - 本機專案完整 ML/GUI 套件虛擬環境位於 `C:\Users\Anthony\Documents\GitHub\reelsAnalyzer\.venv\Reels-Analyzer\python\Scripts\python.exe`（系統預設 `py` 未安裝 `torch`/`matplotlib`/`cv2`，且環境中無 PyQt5/PyQt6，GUI 採用 `Tkinter` + `PIL.ImageTk` + `FigureCanvasTkAgg`）。
+  - `crossModalTransformer/diagnose_reel_video.py` 目前仍載入 33 維三分類權重（`transformer_engine_all_features/best_reels_transformer.pth`）；若後續需整合 14 維二分類模型（`pruned_binary_14d/`），可沿用 `FEATURE_SPECS` 與 `ReelsDiagnosticViewer` 架構。
 
 ### 2026-12-03 — 建立跨裝置 Inter-Agent 交接文件（AGENTS.md）
 - **基準 Commit**：`f3c7f55`

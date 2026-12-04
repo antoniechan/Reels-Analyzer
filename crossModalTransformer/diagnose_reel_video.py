@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -62,29 +63,263 @@ FACE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarke
 
 TIER_NAMES = ["BAD (Bottom 25%)", "NEUTRAL (Middle 50%)", "GOOD (Top 25%)"]
 
-DEFAULT_FEATURE_NAMES = [
+# Index-aligned 33-feature metadata (0..32) — never expose raw feature codes in UI/reports
+FEATURE_SPECS = [
     # 0..7: Macroscopic Visual (8 dims)
-    "vis_colorfulness",
-    "vis_luminance",
-    "vis_face_rms_contrast",
-    "vis_sharpness",
-    "vis_saturation",
-    "vis_skin_warmth",
-    "vis_fg_bg_contrast",
-    "vis_global_contrast",
-    # 8..27: Microscopic Quasi-Conformal Facial Kinematics (5 ROIs x 4 stats = 20 dims)
-    "qc_brow_mu_mean", "qc_brow_mu_p90", "qc_brow_dT_mean", "qc_brow_dT_p90",
-    "qc_eye_mu_mean", "qc_eye_mu_p90", "qc_eye_dT_mean", "qc_eye_dT_p90",
-    "qc_naso_mu_mean", "qc_naso_mu_p90", "qc_naso_dT_mean", "qc_naso_dT_p90",
-    "qc_mouth_mu_mean", "qc_mouth_mu_p90", "qc_mouth_dT_mean", "qc_mouth_dT_p90",
-    "qc_global_mu_mean", "qc_global_mu_p90", "qc_global_dT_mean", "qc_global_dT_p90",
-    # 28..32: Acoustic & Spoken Content (5 dims)
-    "aud_prosodic_energy",
-    "aud_saliency_pulse",
-    "sem_intensity",
-    "sem_hook_5s",
-    "aud_pacing_dispersion",
+    {
+        "label": "畫面色彩豐富度",
+        "modality": "視覺光影",
+        "unit": "色彩指標",
+        "issue": "畫面色彩過於單調",
+        "tip": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+    },
+    {
+        "label": "畫面整體亮度",
+        "modality": "視覺光影",
+        "unit": "亮度 (0-255)",
+        "issue": "畫面整體亮度偏暗（曝光不足）",
+        "tip": "提高主光亮度或拉高曝光補償，確保主體畫面明亮清晰。",
+    },
+    {
+        "label": "臉部光影對比度",
+        "modality": "視覺光影",
+        "unit": "RMS 對比",
+        "issue": "臉部光影陰影過硬",
+        "tip": "使用柔光罩或反光板補光，軟化臉部單側生硬陰影。",
+    },
+    {
+        "label": "畫面清晰度與銳利度",
+        "modality": "視覺光影",
+        "unit": "清晰度",
+        "issue": "畫面清晰度／對焦銳利度不足",
+        "tip": "確認鏡頭準焦於眼部並清潔鏡片，後製可適度加強銳利度。",
+    },
+    {
+        "label": "整體色彩飽和度",
+        "modality": "視覺光影",
+        "unit": "飽和度",
+        "issue": "畫面色彩飽和度偏低（偏灰白）",
+        "tip": "適度提升自然飽和度（Vibrance），避免畫面顯得灰暗平淡。",
+    },
+    {
+        "label": "膚色暖度與氣色",
+        "modality": "視覺光影",
+        "unit": "Cr-Cb 暖度",
+        "issue": "臉部氣色／色溫偏冷",
+        "tip": "微調白平衡至較溫潤的色溫（約 3200K–4500K），讓膚色呈現健康紅潤感。",
+    },
+    {
+        "label": "人物與背景亮度分離度",
+        "modality": "視覺光影",
+        "unit": "前背景反差",
+        "issue": "講者與背景明暗分離度不足",
+        "tip": "壓暗背景或增加輪廓光（Rim Light）／淺景深，讓人物更立體突出。",
+    },
+    {
+        "label": "全畫面整體對比度",
+        "modality": "視覺光影",
+        "unit": "標準差對比",
+        "issue": "全畫面動態對比不足（偏扁平）",
+        "tip": "微調對比度或套用輕微 S-Curve，增強整體視覺立體感。",
+    },
+    # 8..11: Brow & Forehead QC (4 dims)
+    {
+        "label": "眉額區平均微表情強度",
+        "modality": "臉部微表情",
+        "unit": "平均 |μ|",
+        "issue": "眉額表情幅度偏低（語氣視覺張力較平）",
+        "tip": "講到重點轉折或疑問句時，適度加入挑眉與額肌連動表情。",
+    },
+    {
+        "label": "眉額區峰值表情張力",
+        "modality": "臉部微表情",
+        "unit": "P90 |μ|",
+        "issue": "眉額區缺乏關鍵時刻的表情重音",
+        "tip": "在核心結論處做出明顯的眉眼強調動作，強化畫面說服力。",
+    },
+    {
+        "label": "眉額區平均動態速度",
+        "modality": "臉部微表情",
+        "unit": "平均 dT",
+        "issue": "眉額區動態變化過於僵硬",
+        "tip": "說話時讓眉毛隨語氣自然起伏，避免額頭長時間完全靜止。",
+    },
+    {
+        "label": "眉額區峰值動態活力",
+        "modality": "臉部微表情",
+        "unit": "P90 dT",
+        "issue": "眉額區缺乏瞬間爆發的表情節奏",
+        "tip": "配合反問或驚訝語句加快眉眼動作轉換，提升前段留存感。",
+    },
+    # 12..15: Eyes & Duchenne QC (4 dims)
+    {
+        "label": "眼周平均微笑形變",
+        "modality": "臉部微表情",
+        "unit": "平均 |μ|",
+        "issue": "眼周神態偏平淡、親和力不足",
+        "tip": "保持眼神聚焦鏡頭並帶入自然微笑（眼輪匝肌帶動），拉近觀眾距離。",
+    },
+    {
+        "label": "眼周峰值微笑張力",
+        "modality": "臉部微表情",
+        "unit": "P90 |μ|",
+        "issue": "眼周缺乏真誠微笑或神態張力峰值",
+        "tip": "適度加入真誠微笑或眼神放大強調；若語氣需嚴肅敘事可考慮穿插 B-Roll。",
+    },
+    {
+        "label": "眼周平均眼神動態",
+        "modality": "臉部微表情",
+        "unit": "平均 dT",
+        "issue": "眼周動態變化偏弱（眼神略顯呆滯）",
+        "tip": "增加自然的眨眼節奏與視線微動，提升對鏡口播的互動感。",
+    },
+    {
+        "label": "眼周峰值眼神活力",
+        "modality": "臉部微表情",
+        "unit": "P90 dT",
+        "issue": "眼周缺乏即時情緒反應峰值",
+        "tip": "在金句或舉例處透過眼神神情變化強化情感傳達。",
+    },
+    # 16..19: Nasolabial Shear QC (4 dims)
+    {
+        "label": "面中與鼻唇溝平均形變",
+        "modality": "臉部微表情",
+        "unit": "平均 |μ|",
+        "issue": "面中表情牽動幅度偏小",
+        "tip": "提升說話時的表情豐富度與蘋果肌帶動，避免中臉僵硬。",
+    },
+    {
+        "label": "面中與鼻唇溝峰值張力",
+        "modality": "臉部微表情",
+        "unit": "P90 |μ|",
+        "issue": "面中部位缺乏表情張力峰值",
+        "tip": "於重點字句加強咬字與面中表情張力，讓神情更生動。",
+    },
+    {
+        "label": "面中與鼻唇溝平均動態",
+        "modality": "臉部微表情",
+        "unit": "平均 dT",
+        "issue": "面中微表情動態過少",
+        "tip": "增加微笑或生動講解時的面頰牽動，提升自然感。",
+    },
+    {
+        "label": "面中與鼻唇溝峰值動態",
+        "modality": "臉部微表情",
+        "unit": "P90 dT",
+        "issue": "面中瞬時表情變化偏弱",
+        "tip": "在語氣轉折處搭配更鮮明的表情切換，維持視覺新鮮感。",
+    },
+    # 20..23: Mouth & Zygomaticus QC (4 dims)
+    {
+        "label": "口周與嘴角平均形變",
+        "modality": "臉部微表情",
+        "unit": "平均 |μ|",
+        "issue": "口型開合與嘴角張力偏弱",
+        "tip": "說話咬字再清晰飽滿一些，嘴角適度上揚以增強感染力。",
+    },
+    {
+        "label": "口周與嘴角峰值張力",
+        "modality": "臉部微表情",
+        "unit": "P90 |μ|",
+        "issue": "口周與嘴角缺乏重點表達幅度",
+        "tip": "在關鍵動詞與結論字詞加大口型張合，強化節奏表現。",
+    },
+    {
+        "label": "口周與嘴角平均動態",
+        "modality": "臉部微表情",
+        "unit": "平均 dT",
+        "issue": "口部動作速率偏平緩",
+        "tip": "提高口播語調與唇部動作清晰度，避免含糊平直的讀稿感。",
+    },
+    {
+        "label": "口周與嘴角峰值動態",
+        "modality": "臉部微表情",
+        "unit": "P90 dT",
+        "issue": "口部動態缺乏抑揚爆發點",
+        "tip": "在語氣重音處明確做出唇部發力與停頓，增加視聽同步感。",
+    },
+    # 24..27: Global Face QC (4 dims)
+    {
+        "label": "全臉平均微表情強度",
+        "modality": "臉部微表情",
+        "unit": "平均 |μ|",
+        "issue": "整體臉部微表情偏少（顯得略僵硬）",
+        "tip": "放鬆臉部肌肉並適度加入自然表情與點頭，避免單調站樁口播。",
+    },
+    {
+        "label": "全臉峰值微表情張力",
+        "modality": "臉部微表情",
+        "unit": "P90 |μ|",
+        "issue": "全臉缺乏高張力的表情亮點",
+        "tip": "在重要觀點處結合表情變化與手勢動作，或切入 B-Roll 輔助說明。",
+    },
+    {
+        "label": "全臉平均動態幅度",
+        "modality": "臉部微表情",
+        "unit": "平均 dT",
+        "issue": "整體臉部動態過靜（疑似長時間靜態畫面）",
+        "tip": "增加自然頭部微幅擺動、手勢互動，或適時插入 B-Roll 打破單調感。",
+    },
+    {
+        "label": "全臉峰值動態活力",
+        "modality": "臉部微表情",
+        "unit": "P90 dT",
+        "issue": "全臉缺乏瞬時表情切換活力",
+        "tip": "透過氣口剪輯（Jump Cut）或表情變化節奏提升畫面動態活力。",
+    },
+    # 28..32: Acoustic & Semantic (5 dims)
+    {
+        "label": "整體語音韻律能量",
+        "modality": "聲學與語意",
+        "unit": "韻律能量",
+        "issue": "整體語音韻律能量偏低（中氣或響度不足）",
+        "tip": "拉高說話音量與語氣精神度，或於後製適當提升人聲響度（LUFS）與清晰度。",
+    },
+    {
+        "label": "語調重音與抑揚頓挫",
+        "modality": "聲學與語意",
+        "unit": "顯著性脈衝",
+        "issue": "缺乏聲學重音與抑揚頓挫",
+        "tip": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+    },
+    {
+        "label": "單位時間資訊密度（認知負荷）",
+        "modality": "聲學與語意",
+        "unit": "資訊密度",
+        "issue": "單位時間資訊密度過高（易造成認知負荷）",
+        "tip": "此段口播資訊過密且缺乏視覺輔助，建議插入 B-Roll 圖卡或放慢節奏幫助吸收。",
+    },
+    {
+        "label": "前5秒開場資訊鉤子",
+        "modality": "聲學與語意",
+        "unit": "開場鉤子強度",
+        "issue": "前 5 秒開場鉤子資訊強度不足",
+        "tip": "強化前 5 秒的痛點提問、反直覺結論或明確價值主張，迅速抓住注意力。",
+    },
+    {
+        "label": "語速與節奏穩定度",
+        "modality": "聲學與語意",
+        "unit": "節奏波動度",
+        "issue": "全片語速節奏波動過大（過於跳躍或急促）",
+        "tip": "整理氣口剪輯節奏，減少過長的空白停頓與突然搶拍，保持流暢推進感。",
+    },
 ]
+
+
+def get_feature_spec(idx: int) -> dict:
+    """根據特徵索引取得繁體中文顯示名稱、模態、單位與修改建議（不顯示內部代號）。"""
+    if 0 <= idx < len(FEATURE_SPECS):
+        return FEATURE_SPECS[idx]
+    return {
+        "label": f"第 {idx + 1} 項綜合指標",
+        "modality": "綜合特徵",
+        "unit": "數值",
+        "issue": "指標表現偏離優質影片基準",
+        "tip": "建議參照優質口播基準調整此段畫面或語音表現。",
+    }
+
+
+DEFAULT_FEATURE_NAMES = [spec["label"] for spec in FEATURE_SPECS]
 
 # Polarity alignment (+1 = higher is better, -1 = lower is better)
 FEATURE_POLARITY = np.array([
@@ -104,27 +339,6 @@ FEATURE_WEIGHTS = np.array(
     [0.32 / 8.0] * 8 + [0.36 / 20.0] * 20 + [0.32 / 5.0] * 5,
     dtype=np.float32,
 )
-
-ACTIONABLE_TIPS = {
-    "vis_colorfulness": "Increase scene color vibrancy or add warm accent props.",
-    "vis_luminance": "Brighten key lighting; current frame is underexposed.",
-    "vis_face_rms_contrast": "Soften harsh directional shadows on face with diffused key light.",
-    "vis_sharpness": "Improve focus/resolution; visual sharpness drops below GOOD baseline.",
-    "vis_saturation": "Boost color saturation slightly to avoid washed-out tones.",
-    "vis_skin_warmth": "Warm up white balance (3200K–4500K) for healthier skin complexion.",
-    "vis_fg_bg_contrast": "Separate speaker from background using rim light or depth-of-field.",
-    "vis_global_contrast": "Enhance overall tonal contrast for stronger visual pop.",
-    "qc_brow_mu_mean": "Add expressive brow emphasis on key takeaways.",
-    "qc_eye_dT_mean": "Increase eye engagement / Duchenne smile warmth.",
-    "qc_naso_dT_mean": "Use more animated mid-face articulation.",
-    "qc_mouth_dT_mean": "Enunciate clearly with expressive facial movement.",
-    "qc_global_dT_mean": "Avoid static 'talking-head freeze'; add dynamic facial expression.",
-    "aud_prosodic_energy": "Project voice with stronger vocal energy and clarity.",
-    "aud_saliency_pulse": "Add vocal pitch/volume emphasis on key words.",
-    "sem_intensity": "High unmediated information density detected—insert B-roll cutaway to prevent cognitive overload.",
-    "sem_hook_5s": "Strengthen opening 5-second hook value proposition.",
-    "aud_pacing_dispersion": "Stabilize vocal pacing; avoid erratic pauses or rushed bursts.",
-}
 
 
 # ==============================================================================
@@ -636,21 +850,232 @@ def schedule_broll_cutaways_dp(
 
 
 # ==============================================================================
-# 4. Visualization & Main Entrypoint
+# 4. Multi-Feature Diagnostics, Terminal/JSON Reporting & Static Plot
 # ==============================================================================
+def _build_issue_dict(idx: int, z_val: float, feat_threshold: float, is_global: bool = False) -> dict:
+    spec = get_feature_spec(idx)
+    weight = float(FEATURE_WEIGHTS[idx]) if idx < len(FEATURE_WEIGHTS) else 1.0 / 33.0
+    deficit = max(0.0, float(feat_threshold - z_val))
+    return {
+        "index": int(idx),
+        "feature_label": spec["label"],
+        "modality": spec["modality"],
+        "z_score": round(float(z_val), 2),
+        "priority": round(weight * max(0.01, deficit), 5),
+        "issue": spec["issue"],
+        "suggestion": spec["tip"],
+        "is_global": bool(is_global),
+    }
+
+
+def build_multifeature_diagnostics(
+    z_mat: np.ndarray,
+    sec_scores: np.ndarray,
+    schedule: list,
+    threshold: float,
+    feat_threshold: float = -1.0,
+) -> dict:
+    """
+    針對每一秒與每個分段執行全維度診斷：
+    - 抽出全片普遍失分（>= 85% 秒數低於門檻）的指標作為全片通用建議
+    - 找出每一秒與每一分段所有低於門檻的局部（及必要時全片）特徵，不截斷只留單一瓶頸
+    - 當綜合評分 S(t) < threshold 時明確標記觸發 B-Roll 切鏡建議
+    """
+    T, D = z_mat.shape
+    fail_mask = z_mat < feat_threshold
+    affected_ratios = fail_mask.mean(axis=0) if T > 0 else np.zeros(D, dtype=np.float32)
+
+    global_issues = []
+    for j in range(D):
+        if affected_ratios[j] >= 0.85:
+            avg_z = float(z_mat[:, j].mean())
+            item = _build_issue_dict(j, avg_z, feat_threshold, is_global=True)
+            item["affected_ratio"] = round(float(affected_ratios[j]), 3)
+            global_issues.append(item)
+    global_issues.sort(key=lambda x: x["priority"], reverse=True)
+    global_indices = {item["index"] for item in global_issues}
+
+    # 逐秒列出所有不合格特徵（含局部與全片）
+    per_second_issues = []
+    for t in range(T):
+        sec_list = []
+        for j in range(D):
+            if fail_mask[t, j]:
+                sec_list.append(
+                    _build_issue_dict(j, float(z_mat[t, j]), feat_threshold, is_global=(j in global_indices))
+                )
+        sec_list.sort(key=lambda x: (x["is_global"], -x["priority"]))
+        per_second_issues.append(sec_list)
+
+    # 標記每秒所屬狀態與 DP 切鏡歸屬
+    sched_map = {}
+    for k, (s_k, e_k, g_k) in enumerate(schedule):
+        for t in range(s_k, min(T, e_k)):
+            sched_map[t] = (k, float(g_k))
+
+    sec_states = []
+    for t in range(T):
+        if t in sched_map:
+            k, _ = sched_map[t]
+            sec_states.append(("scheduled_broll", k))
+        elif sec_scores[t] < threshold:
+            sec_states.append(("low_composite", -1))
+        elif any(not it["is_global"] for it in per_second_issues[t]):
+            sec_states.append(("feature_issue", -1))
+        else:
+            sec_states.append(("ok", -1))
+
+    # 合併連續相同狀態（DP 排程區間各自保持獨立）
+    raw_groups = []
+    t = 0
+    while t < T:
+        state_key = sec_states[t]
+        end_t = t + 1
+        while end_t < T and sec_states[end_t] == state_key:
+            end_t += 1
+        if state_key[0] != "ok":
+            raw_groups.append((t, end_t, state_key[0], state_key[1]))
+        t = end_t
+
+    guidance_map = {
+        "scheduled_broll": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+        "low_composite": "綜合評分過低（受 A-Roll 保留比例或開場保護限制未自動切鏡）→ 建議優先修正上述項目，或視情況穿插 B-Roll",
+        "feature_issue": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+    }
+
+    segments = []
+    for s_t, e_t, state_name, sched_idx in raw_groups:
+        seg_z = z_mat[s_t:e_t].mean(axis=0)
+        seg_fail_ratio = fail_mask[s_t:e_t].mean(axis=0)
+        seg_scores = sec_scores[s_t:e_t]
+
+        # 收集此區段內「所有」需要修改的局部特徵（平均低於門檻，或 >= 50% 秒數失分且區段均值仍低於 -0.5）
+        issues = []
+        for j in range(D):
+            if j in global_indices:
+                continue
+            if seg_z[j] < feat_threshold or (seg_fail_ratio[j] >= 0.50 and seg_z[j] < -0.5):
+                issues.append(_build_issue_dict(j, float(seg_z[j]), feat_threshold, is_global=False))
+
+        # 若綜合評分過低但個別局部特徵未達 feat_threshold，補充偏弱特徵與相關全片指標確保具體可執行
+        if not issues and state_name in ("scheduled_broll", "low_composite"):
+            for j in range(D):
+                if j not in global_indices and seg_z[j] < -0.5:
+                    issues.append(_build_issue_dict(j, float(seg_z[j]), -0.5, is_global=False))
+            if not issues:
+                for g_item in global_issues:
+                    issues.append(dict(g_item))
+
+        issues.sort(key=lambda x: x["priority"], reverse=True)
+
+        avg_comp = float(np.mean(seg_scores))
+        min_comp = float(np.min(seg_scores))
+        broll_gain = sched_map[s_t][1] if sched_idx >= 0 and s_t in sched_map else 0.0
+
+        segments.append({
+            "start_sec": int(s_t),
+            "end_sec": int(e_t),
+            "duration_sec": int(e_t - s_t),
+            "state": state_name,
+            "avg_composite_score": round(avg_comp, 4),
+            "min_composite_score": round(min_comp, 4),
+            "composite_below_threshold": bool(min_comp < threshold),
+            "recommend_broll": bool(state_name in ("scheduled_broll", "low_composite")),
+            "in_broll_schedule": bool(state_name == "scheduled_broll"),
+            "broll_gain": round(float(broll_gain), 4),
+            "broll_guidance": guidance_map[state_name],
+            "issues": issues,
+        })
+
+    return {
+        "global_issues": global_issues,
+        "segments": segments,
+        "per_second_issues": per_second_issues,
+    }
+
+
+def print_diagnostic_summary(
+    pred_label: str,
+    probs: np.ndarray,
+    face_valid_mask: np.ndarray,
+    T: int,
+    rho_a: float,
+    threshold: float,
+    schedule: list,
+    diag_result: dict,
+):
+    print("\n" + "-" * 88)
+    print(f"[預測結果] 整體品質分級: {pred_label}")
+    print(
+        f"           分佈機率 -> Bad: {probs[0] * 100:.2f}% | Neutral: {probs[1] * 100:.2f}% | Good: {probs[2] * 100:.2f}%"
+    )
+    print(f"[臉部追蹤] 有效人臉覆蓋率: {face_valid_mask.mean() * 100:.1f}% ({int(face_valid_mask.sum())}/{T} 秒)")
+    print("-" * 88)
+
+    global_issues = diag_result["global_issues"]
+    if global_issues:
+        print(f"【全片通用需改進項目】（共 {len(global_issues)} 項）:")
+        for idx_g, g in enumerate(global_issues, 1):
+            print(
+                f"  {idx_g}. [{g['modality']}] {g['feature_label']} "
+                f"(全片平均 Z={g['z_score']:+.2f}, 影響 {g['affected_ratio'] * 100:.0f}% 時長)"
+            )
+            print(f"     問題: {g['issue']}｜建議: {g['suggestion']}")
+    else:
+        print("【全片通用需改進項目】無全片性常駐偏低指標。")
+
+    print("-" * 88)
+    segments = diag_result["segments"]
+    if segments:
+        print(f"【分段多維度診斷與 B-Roll 切鏡指引】（共 {len(segments)} 個需關注區段，綜合門檻 S(t) < {threshold:.2f}）:")
+        for k, seg in enumerate(segments, 1):
+            tag = "★ B-Roll 排程切鏡" if seg["in_broll_schedule"] else (
+                "▲ 綜合評分過低" if seg["composite_below_threshold"] else "• 局部指標待加強"
+            )
+            print(
+                f"\n  區段 #{k} [{seg['start_sec']:02d}s - {seg['end_sec']:02d}s] "
+                f"(時長 {seg['duration_sec']}s | {tag} | 綜合評分 平均={seg['avg_composite_score']:+.3f} / 最低={seg['min_composite_score']:+.3f})"
+            )
+            print(f"    -> 切鏡指引: {seg['broll_guidance']}")
+            if seg["issues"]:
+                print(f"    -> 需修改項目（共 {len(seg['issues'])} 項）:")
+                for i_idx, it in enumerate(seg["issues"], 1):
+                    print(
+                        f"       ({i_idx}) [{it['modality']}] {it['feature_label']} (Z={it['z_score']:+.2f})："
+                        f"{it['issue']} → {it['suggestion']}"
+                    )
+            else:
+                print("    -> 此區段綜合評分偏低，建議透過 B-Roll 補充視覺資訊。")
+    else:
+        print("【分段多維度診斷】各秒段各項指標與綜合評分皆達優質基準！")
+
+    print("-" * 88)
+    if schedule:
+        total_broll = sum(e - s for s, e, _ in schedule)
+        actual_aroll = (T - total_broll) / max(1, T)
+        print(
+            f"[AI B-Roll 最佳排程摘要] 目標保留 A-Roll >= {rho_a * 100:.0f}% | "
+            f"建議切入 {len(schedule)} 段 B-Roll（共 {total_broll}s / {T}s，實際 A-Roll {actual_aroll * 100:.1f}%）"
+        )
+    else:
+        print(f"[AI B-Roll 最佳排程摘要] 目前無須強制排入 B-Roll 切鏡（綜合門檻 S(t) >= {threshold:.2f}）。")
+
+
 def save_diagnostic_plot(
-        sec_scores: np.ndarray,
-        frame_risks: np.ndarray,
-        schedule: list,
-        pred_label: str,
-        probs: np.ndarray,
-        rho_a: float,
-        out_png: Path,
+    sec_scores: np.ndarray,
+    frame_risks: np.ndarray,
+    schedule: list,
+    pred_label: str,
+    probs: np.ndarray,
+    rho_a: float,
+    out_png: Path,
+    threshold: float,
 ):
     T = len(sec_scores)
     t_grid = np.arange(T)
 
-    plt.rcParams["font.sans-serif"] = ["DejaVu Sans", "Arial", "Helvetica"]
+    plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
+    plt.rcParams["axes.unicode_minus"] = False
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(13, 7.6), dpi=200, sharex=True)
     fig.patch.set_facecolor("#0f172a")
 
@@ -662,32 +1087,36 @@ def save_diagnostic_plot(
         ax.grid(True, linestyle="--", alpha=0.22, color="#94a3b8")
 
     # Panel 1: Composite Quality Trajectory S(t) & Scheduled B-Roll Cutaways
-    ax1.plot(t_grid + 0.5, sec_scores, color="#38bdf8", linewidth=2.2, label="Composite Delivery Score $S(t)$")
-    ax1.axhline(-0.35, color="#f43f5e", linestyle="--", linewidth=1.3,
-                label="Cutaway Trigger Threshold ($S(t) = -0.35$)")
-    ax1.fill_between(t_grid + 0.5, sec_scores, -0.35, where=(sec_scores < -0.35), color="#f43f5e", alpha=0.22)
+    ax1.plot(t_grid + 0.5, sec_scores, color="#38bdf8", linewidth=2.2, label="綜合表現評分 S(t)")
+    ax1.axhline(
+        threshold, color="#f43f5e", linestyle="--", linewidth=1.3,
+        label=f"B-Roll 觸發門檻 (S(t) = {threshold:.2f})",
+    )
+    ax1.fill_between(t_grid + 0.5, sec_scores, threshold, where=(sec_scores < threshold), color="#f43f5e", alpha=0.22)
 
+    y_top = float(np.max(sec_scores)) if len(sec_scores) else 0.5
     for idx_k, (s_k, e_k, g_k) in enumerate(schedule):
-        ax1.axvspan(s_k, e_k, color="#f59e0b", alpha=0.32, label="Scheduled B-Roll Cutaway" if idx_k == 0 else "")
-        ax1.text((s_k + e_k) / 2.0, np.max(sec_scores) * 0.85, f"B-Roll\n{s_k}-{e_k}s", color="#fde68a", fontsize=8.5,
-                 ha="center", fontweight="bold")
+        ax1.axvspan(s_k, e_k, color="#f59e0b", alpha=0.32, label="建議切入 B-Roll 區間" if idx_k == 0 else "")
+        ax1.text(
+            (s_k + e_k) / 2.0, y_top * 0.85, f"B-Roll\n{s_k}-{e_k}s",
+            color="#fde68a", fontsize=8.5, ha="center", fontweight="bold",
+        )
 
-    ax1.set_ylabel("Standardized Score $S(t)$", color="#f8fafc", fontsize=10, fontweight="bold")
+    ax1.set_ylabel("綜合評分 S(t)", color="#f8fafc", fontsize=10, fontweight="bold")
     ax1.set_title(
-        f"Pre-Release Diagnostic: Predicted Tier = {pred_label}  "
-        f"(Bad: {probs[0] * 100:.1f}%, Neutral: {probs[1] * 100:.1f}%, Good: {probs[2] * 100:.1f}%)  |  Min A-Roll Retention $\\rho_A = {rho_a:.2f}$",
-        color="#f8fafc", fontsize=11, fontweight="bold", loc="left", pad=8
+        f"影片診斷總覽：預測分級 = {pred_label}  "
+        f"(Bad: {probs[0] * 100:.1f}%, Neutral: {probs[1] * 100:.1f}%, Good: {probs[2] * 100:.1f}%)  |  最低 A-Roll 保留率 = {rho_a:.2f}",
+        color="#f8fafc", fontsize=11, fontweight="bold", loc="left", pad=8,
     )
     ax1.legend(loc="lower right", facecolor="#0f172a", edgecolor="#334155", labelcolor="#f8fafc", fontsize=9)
 
     # Panel 2: Transformer Frame-Level Attrition Risk Head
-    ax2.bar(t_grid + 0.5, frame_risks, width=0.72, color="#10b981", alpha=0.88, label="Transformer Frame Risk Score")
+    ax2.bar(t_grid + 0.5, frame_risks, width=0.72, color="#10b981", alpha=0.88, label="Transformer 逐秒風險分數")
     for s_k, e_k, _ in schedule:
         ax2.axvspan(s_k, e_k, color="#f59e0b", alpha=0.20)
-    ax2.set_ylabel("Frame Risk Probability", color="#f8fafc", fontsize=10, fontweight="bold")
-    ax2.set_xlabel("Video Timeline (Seconds)", color="#f8fafc", fontsize=10.5, fontweight="bold")
-    ax2.set_title("Multimodal Self-Attention Frame-Level Diagnostic Risk Trajectory", color="#f8fafc", fontsize=11,
-                  fontweight="bold", loc="left", pad=8)
+    ax2.set_ylabel("逐秒風險機率", color="#f8fafc", fontsize=10, fontweight="bold")
+    ax2.set_xlabel("影片時間軸（秒）", color="#f8fafc", fontsize=10.5, fontweight="bold")
+    ax2.set_title("多模態 Transformer 自注意力逐秒診斷風險軌跡", color="#f8fafc", fontsize=11, fontweight="bold", loc="left", pad=8)
     ax2.set_xlim(0, T)
 
     plt.tight_layout(h_pad=1.6)
@@ -695,12 +1124,861 @@ def save_diagnostic_plot(
     plt.close(fig)
 
 
+# ==============================================================================
+# 5. Interactive Desktop Playback & Synchronized Feature Magnitude Viewer
+# ==============================================================================
+class ReelsDiagnosticViewer:
+    """
+    互動式雙欄診斷視窗：
+    - 左欄：原影片即時預覽 + 播放/暫停/重播/時間軸拉桿 + 當前秒數多維度修改提示
+    - 右欄：5 大分頁（總覽、8 項視覺光影、5 區臉部微表情、5 項聲學語意、完整診斷清單），
+            所有 Magnitude vs Time 圖表皆同步顯示黃色時間指針，並支援點擊圖表跳轉時間。
+    """
+
+    def __init__(
+        self,
+        root,
+        video_path: Path,
+        raw_series: np.ndarray,
+        z_mat: np.ndarray,
+        good_mean: np.ndarray,
+        sec_scores: np.ndarray,
+        frame_risks: np.ndarray,
+        schedule: list,
+        diag_result: dict,
+        pred_label: str,
+        probs: np.ndarray,
+        rho_a: float,
+        threshold: float,
+    ):
+        import tkinter as tk
+        from tkinter import ttk
+        from PIL import Image, ImageTk
+        from matplotlib.figure import Figure
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+
+        self.tk = tk
+        self.ttk = ttk
+        self.Image = Image
+        self.ImageTk = ImageTk
+        self.Figure = Figure
+        self.FigureCanvasTkAgg = FigureCanvasTkAgg
+
+        self.root = root
+        self.video_path = Path(video_path)
+        self.raw_series = raw_series
+        self.z_mat = z_mat
+        self.good_mean = good_mean
+        self.sec_scores = sec_scores
+        self.frame_risks = frame_risks
+        self.schedule = schedule
+        self.diag_result = diag_result
+        self.pred_label = pred_label
+        self.probs = probs
+        self.rho_a = rho_a
+        self.threshold = threshold
+
+        self.T = int(raw_series.shape[0])
+        self.cap = cv2.VideoCapture(str(self.video_path))
+        if not self.cap.isOpened():
+            raise RuntimeError(f"無法於預覽視窗開啟影片：{self.video_path}")
+
+        fps = float(self.cap.get(cv2.CAP_PROP_FPS) or 30.0)
+        self.fps = fps if fps > 0 and not np.isnan(fps) else 30.0
+        self.total_frames = max(1, int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or int(self.T * self.fps)))
+        cap_dur = self.total_frames / self.fps
+        self.duration_sec = float(min(float(self.T), cap_dur)) if cap_dur > 0 else float(self.T)
+        if self.duration_sec <= 0:
+            self.duration_sec = float(max(1, self.T))
+
+        self.is_playing = False
+        self.current_time = 0.0
+        self.last_read_frame = -1
+        self.last_advice_sec = -1
+        self.play_start_wall = 0.0
+        self.play_start_time = 0.0
+        self._after_id = None
+        self._user_scrubbing = False
+        self._photo_ref = None
+        self._closed = False
+        self.chart_tabs = {}  # tab_widget -> {canvas, fig, axes, cursors, bg}
+
+        plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
+        plt.rcParams["axes.unicode_minus"] = False
+
+        self._setup_window()
+        self._build_layout()
+        self.seek_to(0.0, force_frame=True)
+
+    def _setup_window(self):
+        self.root.title(f"Reels 多模態診斷與特徵同步檢視器 — {self.video_path.name}")
+        self.root.geometry("1320x780")
+        self.root.minsize(1040, 640)
+        self.root.configure(bg="#0f172a")
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+
+        style = self.ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except Exception:
+            pass
+        style.configure("Dark.TNotebook", background="#0f172a", borderwidth=0)
+        style.configure(
+            "Dark.TNotebook.Tab",
+            background="#1e293b",
+            foreground="#cbd5e1",
+            padding=(12, 6),
+            font=("Microsoft JhengHei", 10, "bold"),
+        )
+        style.map(
+            "Dark.TNotebook.Tab",
+            background=[("selected", "#0284c7")],
+            foreground=[("selected", "#ffffff")],
+        )
+
+        self.root.bind("<space>", self._on_space_key)
+        self.root.bind("<Left>", lambda _e: self._step_seconds(-1.0))
+        self.root.bind("<Right>", lambda _e: self._step_seconds(1.0))
+        self.root.bind("<r>", lambda _e: self.restart())
+        self.root.bind("<R>", lambda _e: self.restart())
+        self.root.bind("<q>", lambda _e: self.close())
+        self.root.bind("<Q>", lambda _e: self.close())
+        self.root.bind("<Escape>", lambda _e: self.close())
+
+    def _build_layout(self):
+        tk = self.tk
+        ttk = self.ttk
+
+        # 頂部摘要資訊列
+        header = tk.Frame(self.root, bg="#1e293b", height=48, padx=14, pady=8)
+        header.pack(side=tk.TOP, fill=tk.X)
+
+        total_broll = sum(e - s for s, e, _ in self.schedule)
+        broll_text = (
+            f"建議切入 {len(self.schedule)} 段 B-Roll (共 {total_broll}s)"
+            if self.schedule
+            else "無須強制切 B-Roll"
+        )
+        summary_str = (
+            f"影片：{self.video_path.name}   |   "
+            f"分級預測：{self.pred_label}  (Good {self.probs[2] * 100:.1f}% / Neutral {self.probs[1] * 100:.1f}% / Bad {self.probs[0] * 100:.1f}%)   |   "
+            f"最低 A-Roll：{self.rho_a * 100:.0f}%   |   {broll_text}"
+        )
+        tk.Label(
+            header, text=summary_str, bg="#1e293b", fg="#f8fafc",
+            font=("Microsoft JhengHei", 10, "bold"), anchor="w",
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        # 主體左右分欄
+        body = tk.Frame(self.root, bg="#0f172a")
+        body.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10, pady=8)
+
+        # 左欄：原影片播放與當前秒數診斷
+        left_panel = tk.Frame(body, bg="#1e293b", width=430, padx=10, pady=10)
+        left_panel.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 10))
+        left_panel.pack_propagate(False)
+
+        self.video_box = tk.Label(left_panel, bg="#020617", width=390, height=430)
+        self.video_box.pack(side=tk.TOP, fill=tk.X, pady=(0, 8))
+
+        self.status_badge = tk.Label(
+            left_panel,
+            text="第 0 秒 | 綜合評分 S(0) = --",
+            bg="#0f172a",
+            fg="#38bdf8",
+            font=("Microsoft JhengHei", 10, "bold"),
+            pady=5,
+            padx=8,
+            anchor="w",
+        )
+        self.status_badge.pack(side=tk.TOP, fill=tk.X, pady=(0, 6))
+
+        # 播放控制列
+        ctrl_row = tk.Frame(left_panel, bg="#1e293b")
+        ctrl_row.pack(side=tk.TOP, fill=tk.X, pady=(0, 4))
+
+        self.play_btn = tk.Button(
+            ctrl_row,
+            text="▶ 播放",
+            command=self.toggle_play,
+            bg="#0284c7",
+            fg="#ffffff",
+            activebackground="#0369a1",
+            activeforeground="#ffffff",
+            relief=tk.FLAT,
+            font=("Microsoft JhengHei", 10, "bold"),
+            width=10,
+            cursor="hand2",
+        )
+        self.play_btn.pack(side=tk.LEFT, padx=(0, 6))
+
+        tk.Button(
+            ctrl_row,
+            text="⏮ 重播",
+            command=self.restart,
+            bg="#334155",
+            fg="#f8fafc",
+            activebackground="#475569",
+            activeforeground="#ffffff",
+            relief=tk.FLAT,
+            font=("Microsoft JhengHei", 10),
+            width=8,
+            cursor="hand2",
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        self.time_label = tk.Label(
+            ctrl_row,
+            text=f"00:00.0 / 00:{self.duration_sec:04.1f}",
+            bg="#1e293b",
+            fg="#cbd5e1",
+            font=("Consolas", 10, "bold"),
+        )
+        self.time_label.pack(side=tk.RIGHT)
+
+        self.scrubber = tk.Scale(
+            left_panel,
+            from_=0.0,
+            to=self.duration_sec,
+            resolution=0.05,
+            orient=tk.HORIZONTAL,
+            showvalue=False,
+            takefocus=0,
+            bg="#1e293b",
+            fg="#f8fafc",
+            troughcolor="#0f172a",
+            highlightthickness=0,
+            activebackground="#38bdf8",
+            command=self._on_scrubber_move,
+        )
+        self.scrubber.pack(side=tk.TOP, fill=tk.X, pady=(0, 8))
+        self.scrubber.bind("<ButtonPress-1>", self._on_scrubber_press)
+        self.scrubber.bind("<ButtonRelease-1>", self._on_scrubber_release)
+
+        # 當前秒數即時診斷建議框
+        tk.Label(
+            left_panel,
+            text="當前秒數多維度修改提示（空白鍵播放/暫停，點擊右側圖表可跳轉）",
+            bg="#1e293b",
+            fg="#94a3b8",
+            font=("Microsoft JhengHei", 9, "bold"),
+            anchor="w",
+        ).pack(side=tk.TOP, fill=tk.X, pady=(0, 4))
+
+        advice_wrap = tk.Frame(left_panel, bg="#0f172a")
+        advice_wrap.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        adv_scroll = tk.Scrollbar(advice_wrap)
+        adv_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.advice_text = tk.Text(
+            advice_wrap,
+            wrap=tk.WORD,
+            bg="#0f172a",
+            fg="#e2e8f0",
+            font=("Microsoft JhengHei", 10),
+            relief=tk.FLAT,
+            padx=8,
+            pady=6,
+            yscrollcommand=adv_scroll.set,
+            state=tk.DISABLED,
+        )
+        self.advice_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        adv_scroll.config(command=self.advice_text.yview)
+
+        # 右欄：分頁式特徵圖表與完整診斷清單
+        right_panel = tk.Frame(body, bg="#0f172a")
+        right_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        self.notebook = ttk.Notebook(right_panel, style="Dark.TNotebook")
+        self.notebook.pack(fill=tk.BOTH, expand=True)
+        self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+
+        self._build_overview_tab()
+        self._build_visual_tab()
+        self._build_qc_tab()
+        self._build_audio_tab()
+        self._build_report_tab()
+
+    def _style_axis(self, ax):
+        ax.set_facecolor("#1e293b")
+        ax.tick_params(colors="#cbd5e1", labelsize=8)
+        for spine in ax.spines.values():
+            spine.set_edgecolor("#334155")
+        ax.grid(True, linestyle="--", alpha=0.22, color="#94a3b8")
+
+    def _add_broll_spans(self, ax):
+        for s_k, e_k, _ in self.schedule:
+            ax.axvspan(s_k, e_k, color="#f59e0b", alpha=0.20)
+
+    def _register_chart_tab(self, tab_frame, fig, axes_list):
+        canvas = self.FigureCanvasTkAgg(fig, master=tab_frame)
+        widget = canvas.get_tk_widget()
+        widget.pack(fill=self.tk.BOTH, expand=True)
+
+        cursors = []
+        for ax in axes_list:
+            line = ax.axvline(self.current_time, color="#facc15", linewidth=1.8, animated=True, zorder=10)
+            cursors.append((ax, line))
+
+        tab_info = {
+            "canvas": canvas,
+            "fig": fig,
+            "axes": axes_list,
+            "cursors": cursors,
+            "bg": None,
+        }
+        self.chart_tabs[str(tab_frame)] = tab_info
+
+        def _on_draw(_event):
+            try:
+                tab_info["bg"] = canvas.copy_from_bbox(fig.bbox)
+                for ax, line in cursors:
+                    line.set_xdata([self.current_time, self.current_time])
+                    ax.draw_artist(line)
+                canvas.blit(fig.bbox)
+            except Exception:
+                tab_info["bg"] = None
+
+        def _on_click(event):
+            if event.inaxes is not None and event.xdata is not None:
+                target_t = float(np.clip(event.xdata, 0.0, self.duration_sec))
+                self.seek_to(target_t, force_frame=True)
+
+        canvas.mpl_connect("draw_event", _on_draw)
+        canvas.mpl_connect("button_press_event", _on_click)
+        canvas.draw()
+
+    def _build_overview_tab(self):
+        tab = self.tk.Frame(self.notebook, bg="#0f172a")
+        self.notebook.add(tab, text="總覽圖表")
+
+        t_x = np.arange(self.T) + 0.5
+        fig = self.Figure(figsize=(8.6, 6.8), dpi=100, facecolor="#0f172a")
+        axes = fig.subplots(4, 1, sharex=True)
+
+        # 1. 綜合評分 S(t)
+        ax0 = axes[0]
+        self._style_axis(ax0)
+        ax0.plot(t_x, self.sec_scores, color="#38bdf8", linewidth=2.0, label="綜合評分 S(t)")
+        ax0.axhline(self.threshold, color="#f43f5e", linestyle="--", linewidth=1.2, label=f"切鏡門檻 ({self.threshold:.2f})")
+        ax0.fill_between(t_x, self.sec_scores, self.threshold, where=(self.sec_scores < self.threshold), color="#f43f5e", alpha=0.22)
+        self._add_broll_spans(ax0)
+        ax0.set_title("1. 綜合表現評分 S(t) 與 B-Roll 切鏡建議區間", color="#f8fafc", fontsize=9.5, fontweight="bold", loc="left")
+        ax0.set_ylabel("評分", color="#cbd5e1", fontsize=8.5)
+        ax0.legend(loc="lower right", facecolor="#0f172a", edgecolor="#334155", labelcolor="#f8fafc", fontsize=7.5)
+
+        # 2. 視覺光影代表指標 (Z-score 趨勢)
+        ax1 = axes[1]
+        self._style_axis(ax1)
+        vis_picks = [(1, "#fbbf24"), (0, "#f472b6"), (5, "#fb923c"), (6, "#34d399")]
+        for idx_v, col in vis_picks:
+            ax1.plot(t_x, self.z_mat[:, idx_v], color=col, linewidth=1.4, label=get_feature_spec(idx_v)["label"])
+        ax1.axhline(-1.0, color="#64748b", linestyle=":", linewidth=1.0)
+        self._add_broll_spans(ax1)
+        ax1.set_title("2. 視覺光影核心指標（相對於優質基準 Z-score）", color="#f8fafc", fontsize=9.5, fontweight="bold", loc="left")
+        ax1.set_ylabel("Z-score", color="#cbd5e1", fontsize=8.5)
+        ax1.legend(loc="lower right", ncol=2, facecolor="#0f172a", edgecolor="#334155", labelcolor="#f8fafc", fontsize=7.2)
+
+        # 3. 臉部微表情 5 大區域平均動態 (dT)
+        ax2 = axes[2]
+        self._style_axis(ax2)
+        qc_dt_picks = [
+            (10, "眉額區", "#60a5fa"),
+            (14, "眼周區", "#34d399"),
+            (18, "鼻唇溝區", "#f472b6"),
+            (22, "口周區", "#fbbf24"),
+            (26, "全臉整體", "#f87171"),
+        ]
+        for idx_q, q_name, col in qc_dt_picks:
+            ax2.plot(t_x, self.raw_series[:, idx_q], color=col, linewidth=1.5, label=q_name)
+        self._add_broll_spans(ax2)
+        ax2.set_title("3. 臉部 5 大解剖區域微表情動態強度（平均 dT）", color="#f8fafc", fontsize=9.5, fontweight="bold", loc="left")
+        ax2.set_ylabel("動態 dT", color="#cbd5e1", fontsize=8.5)
+        ax2.legend(loc="upper right", ncol=3, facecolor="#0f172a", edgecolor="#334155", labelcolor="#f8fafc", fontsize=7.2)
+
+        # 4. 聲學與語意變動指標
+        ax3 = axes[3]
+        self._style_axis(ax3)
+        ax3.plot(t_x, self.raw_series[:, 29], color="#22d3ee", linewidth=1.6, label=get_feature_spec(29)["label"])
+        ax3.plot(t_x, self.raw_series[:, 30], color="#c084fc", linewidth=1.6, label=get_feature_spec(30)["label"])
+        self._add_broll_spans(ax3)
+        ax3.set_title("4. 聲學重音與單位時間資訊密度軌跡", color="#f8fafc", fontsize=9.5, fontweight="bold", loc="left")
+        ax3.set_ylabel("數值", color="#cbd5e1", fontsize=8.5)
+        ax3.set_xlabel("影片時間（秒）", color="#f8fafc", fontsize=9, fontweight="bold")
+        ax3.set_xlim(0, self.T)
+        ax3.legend(loc="upper right", facecolor="#0f172a", edgecolor="#334155", labelcolor="#f8fafc", fontsize=7.5)
+
+        fig.tight_layout(h_pad=1.1)
+        self._register_chart_tab(tab, fig, list(axes))
+
+    def _build_visual_tab(self):
+        tab = self.tk.Frame(self.notebook, bg="#0f172a")
+        self.notebook.add(tab, text="視覺光影 (8 項)")
+
+        t_x = np.arange(self.T) + 0.5
+        fig = self.Figure(figsize=(8.6, 6.8), dpi=100, facecolor="#0f172a")
+        axes = fig.subplots(4, 2, sharex=True).flatten()
+
+        for j in range(8):
+            ax = axes[j]
+            self._style_axis(ax)
+            spec = get_feature_spec(j)
+            ax.plot(t_x, self.raw_series[:, j], color="#38bdf8", linewidth=1.6, label="本片數值")
+            ax.axhline(float(self.good_mean[j]), color="#10b981", linestyle="--", linewidth=1.1, label="優質基準")
+            self._add_broll_spans(ax)
+            ax.set_title(spec["label"], color="#f8fafc", fontsize=9, fontweight="bold", loc="left", pad=3)
+            ax.set_ylabel(spec["unit"], color="#cbd5e1", fontsize=7.5)
+            ax.set_xlim(0, self.T)
+            if j == 0:
+                ax.legend(loc="upper right", facecolor="#0f172a", edgecolor="#334155", labelcolor="#f8fafc", fontsize=7)
+        axes[6].set_xlabel("時間（秒）", color="#cbd5e1", fontsize=8.5)
+        axes[7].set_xlabel("時間（秒）", color="#cbd5e1", fontsize=8.5)
+
+        fig.tight_layout(h_pad=0.9, w_pad=0.9)
+        self._register_chart_tab(tab, fig, list(axes))
+
+    def _build_qc_tab(self):
+        tab = self.tk.Frame(self.notebook, bg="#0f172a")
+        self.notebook.add(tab, text="臉部微表情 (5 區)")
+
+        t_x = np.arange(self.T) + 0.5
+        fig = self.Figure(figsize=(8.6, 6.8), dpi=100, facecolor="#0f172a")
+        axes = fig.subplots(5, 1, sharex=True)
+
+        roi_groups = [
+            ("眉額區微表情", 8),
+            ("眼周微笑區微表情", 12),
+            ("面中與鼻唇溝微表情", 16),
+            ("口周與嘴角微表情", 20),
+            ("全臉整體微表情", 24),
+        ]
+        curve_defs = [
+            (0, "平均形變 |μ|", "#38bdf8", "-"),
+            (1, "峰值形變 P90", "#818cf8", "--"),
+            (2, "平均動態 dT", "#34d399", "-"),
+            (3, "峰值動態 P90", "#fbbf24", "--"),
+        ]
+
+        for r_idx, (roi_title, base_idx) in enumerate(roi_groups):
+            ax = axes[r_idx]
+            self._style_axis(ax)
+            for offset, c_label, col, ls in curve_defs:
+                ax.plot(t_x, self.raw_series[:, base_idx + offset], color=col, linestyle=ls, linewidth=1.4, label=c_label)
+            self._add_broll_spans(ax)
+            ax.set_title(roi_title, color="#f8fafc", fontsize=9, fontweight="bold", loc="left", pad=3)
+            ax.set_ylabel("形變/動態", color="#cbd5e1", fontsize=7.5)
+            ax.set_xlim(0, self.T)
+            if r_idx == 0:
+                ax.legend(loc="upper right", ncol=4, facecolor="#0f172a", edgecolor="#334155", labelcolor="#f8fafc", fontsize=7)
+        axes[-1].set_xlabel("影片時間（秒）", color="#f8fafc", fontsize=9, fontweight="bold")
+
+        fig.tight_layout(h_pad=0.8)
+        self._register_chart_tab(tab, fig, list(axes))
+
+    def _build_audio_tab(self):
+        tab = self.tk.Frame(self.notebook, bg="#0f172a")
+        self.notebook.add(tab, text="聲學與語意 (5 項)")
+
+        t_x = np.arange(self.T) + 0.5
+        fig = self.Figure(figsize=(8.6, 6.8), dpi=100, facecolor="#0f172a")
+        axes = fig.subplots(5, 1, sharex=True)
+
+        for idx_offset in range(5):
+            j = 28 + idx_offset
+            ax = axes[idx_offset]
+            self._style_axis(ax)
+            spec = get_feature_spec(j)
+            ax.plot(t_x, self.raw_series[:, j], color="#22d3ee", linewidth=1.7, label="本片數值")
+            ax.axhline(float(self.good_mean[j]), color="#10b981", linestyle="--", linewidth=1.1, label="優質基準")
+            self._add_broll_spans(ax)
+            ax.set_title(spec["label"], color="#f8fafc", fontsize=9, fontweight="bold", loc="left", pad=3)
+            ax.set_ylabel(spec["unit"], color="#cbd5e1", fontsize=7.5)
+            ax.set_xlim(0, self.T)
+            if idx_offset == 0:
+                ax.legend(loc="upper right", facecolor="#0f172a", edgecolor="#334155", labelcolor="#f8fafc", fontsize=7.2)
+        axes[-1].set_xlabel("影片時間（秒）", color="#f8fafc", fontsize=9, fontweight="bold")
+
+        fig.tight_layout(h_pad=0.85)
+        self._register_chart_tab(tab, fig, list(axes))
+
+    def _build_report_tab(self):
+        tk = self.tk
+        tab = tk.Frame(self.notebook, bg="#0f172a")
+        self.notebook.add(tab, text="診斷處方清單")
+
+        canvas = tk.Canvas(tab, bg="#0f172a", highlightthickness=0)
+        scrollbar = tk.Scrollbar(tab, orient=tk.VERTICAL, command=canvas.yview)
+        inner = tk.Frame(canvas, bg="#0f172a", padx=12, pady=10)
+
+        inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        win_id = canvas.create_window((0, 0), window=inner, anchor="nw")
+        canvas.bind("<Configure>", lambda e: canvas.itemconfig(win_id, width=e.width - 6))
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        # 1. 全片通用問題
+        tk.Label(
+            inner, text="一、全片通用需改進項目", bg="#0f172a", fg="#38bdf8",
+            font=("Microsoft JhengHei", 11, "bold"), anchor="w",
+        ).pack(fill=tk.X, pady=(0, 6))
+
+        global_issues = self.diag_result["global_issues"]
+        if global_issues:
+            g_box = tk.Frame(inner, bg="#1e293b", padx=10, pady=8)
+            g_box.pack(fill=tk.X, pady=(0, 12))
+            for idx_g, g in enumerate(global_issues, 1):
+                txt = (
+                    f"{idx_g}. [{g['modality']}] {g['feature_label']} (平均 Z={g['z_score']:+.2f}，"
+                    f"影響 {g['affected_ratio'] * 100:.0f}% 時長)\n"
+                    f"    • 問題：{g['issue']}\n"
+                    f"    • 建議：{g['suggestion']}"
+                )
+                tk.Label(
+                    g_box, text=txt, bg="#1e293b", fg="#e2e8f0",
+                    font=("Microsoft JhengHei", 10), justify=tk.LEFT, anchor="w", wraplength=760,
+                ).pack(fill=tk.X, pady=3)
+        else:
+            tk.Label(
+                inner, text="無全片普遍偏低的項目。", bg="#0f172a", fg="#94a3b8",
+                font=("Microsoft JhengHei", 10), anchor="w",
+            ).pack(fill=tk.X, pady=(0, 12))
+
+        # 2. 分段多維度診斷
+        tk.Label(
+            inner, text="二、分段多維度診斷與 B-Roll 切鏡指引（點擊跳轉可即時預覽）",
+            bg="#0f172a", fg="#38bdf8", font=("Microsoft JhengHei", 11, "bold"), anchor="w",
+        ).pack(fill=tk.X, pady=(0, 6))
+
+        segments = self.diag_result["segments"]
+        if not segments:
+            tk.Label(
+                inner, text="全片各秒段皆達到優質基準！", bg="#0f172a", fg="#10b981",
+                font=("Microsoft JhengHei", 10, "bold"), anchor="w",
+            ).pack(fill=tk.X)
+            return
+
+        for k, seg in enumerate(segments, 1):
+            border_col = "#f59e0b" if seg["in_broll_schedule"] else (
+                "#f43f5e" if seg["composite_below_threshold"] else "#334155"
+            )
+            card = tk.Frame(inner, bg="#1e293b", highlightbackground=border_col, highlightthickness=1, padx=10, pady=8)
+            card.pack(fill=tk.X, pady=5)
+
+            top_row = tk.Frame(card, bg="#1e293b")
+            top_row.pack(fill=tk.X)
+            title_txt = (
+                f"區段 #{k}  [{seg['start_sec']:02d}s - {seg['end_sec']:02d}s] "
+                f"(綜合評分 平均 {seg['avg_composite_score']:+.3f} / 最低 {seg['min_composite_score']:+.3f})"
+            )
+            tk.Label(
+                top_row, text=title_txt, bg="#1e293b", fg="#f8fafc",
+                font=("Microsoft JhengHei", 10, "bold"), anchor="w",
+            ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+            tk.Button(
+                top_row,
+                text=f"跳轉 {seg['start_sec']}s",
+                command=lambda t_jump=float(seg["start_sec"]): self.seek_to(t_jump, force_frame=True),
+                bg="#0284c7",
+                fg="#ffffff",
+                relief=tk.FLAT,
+                font=("Microsoft JhengHei", 9, "bold"),
+                padx=8,
+                cursor="hand2",
+            ).pack(side=tk.RIGHT)
+
+            guide_fg = "#fbbf24" if seg["recommend_broll"] else "#cbd5e1"
+            tk.Label(
+                card, text=f"▸ {seg['broll_guidance']}", bg="#1e293b", fg=guide_fg,
+                font=("Microsoft JhengHei", 10, "bold"), anchor="w", justify=tk.LEFT, wraplength=760,
+            ).pack(fill=tk.X, pady=(4, 4))
+
+            for i_idx, it in enumerate(seg["issues"], 1):
+                line_txt = (
+                    f"  ({i_idx}) [{it['modality']}] {it['feature_label']} (Z={it['z_score']:+.2f})："
+                    f"{it['issue']} → {it['suggestion']}"
+                )
+                tk.Label(
+                    card, text=line_txt, bg="#1e293b", fg="#e2e8f0",
+                    font=("Microsoft JhengHei", 9), anchor="w", justify=tk.LEFT, wraplength=760,
+                ).pack(fill=tk.X, pady=1)
+
+    def _on_space_key(self, _event):
+        self.toggle_play()
+        return "break"
+
+    def _step_seconds(self, delta: float):
+        self.pause()
+        self.seek_to(float(np.clip(self.current_time + delta, 0.0, self.duration_sec)), force_frame=True)
+
+    def _on_scrubber_press(self, _event=None):
+        self._user_scrubbing = True
+        self.pause()
+
+    def _on_scrubber_release(self, _event=None):
+        try:
+            target = float(self.scrubber.get())
+        except (ValueError, TypeError):
+            target = self.current_time
+        self.seek_to(target, force_frame=True, update_scrubber=False)
+        self.root.after_idle(self._end_user_scrub)
+
+    def _end_user_scrub(self):
+        self._user_scrubbing = False
+
+    def _on_scrubber_move(self, val_str: str):
+        # tk.Scale.set() fires `command` asynchronously via Tcl after_idle;
+        # ignore callbacks unless the user is actively dragging/clicking the scrubber.
+        if not self._user_scrubbing:
+            return
+        try:
+            target = float(val_str)
+        except ValueError:
+            return
+        self.pause()
+        self.seek_to(target, force_frame=True, update_scrubber=False)
+
+    def _on_tab_changed(self, _event):
+        self._update_active_tab_cursors(self.current_time)
+
+    def toggle_play(self):
+        if self.is_playing:
+            self.pause()
+        else:
+            self.play()
+
+    def play(self):
+        if self._closed:
+            return
+        if self.current_time >= self.duration_sec - 0.04:
+            self.current_time = 0.0
+            self.last_read_frame = -1
+        self.is_playing = True
+        self.play_btn.config(text="⏸ 暫停", bg="#d97706")
+        self.play_start_wall = time.perf_counter()
+        self.play_start_time = self.current_time
+        self._schedule_next_tick()
+
+    def pause(self):
+        self.is_playing = False
+        if not self._closed:
+            self.play_btn.config(text="▶ 播放", bg="#0284c7")
+        if self._after_id is not None:
+            try:
+                self.root.after_cancel(self._after_id)
+            except Exception:
+                pass
+            self._after_id = None
+
+    def restart(self):
+        self.pause()
+        self.seek_to(0.0, force_frame=True)
+        self.play()
+
+    def _schedule_next_tick(self):
+        if self.is_playing and not self._closed:
+            self._after_id = self.root.after(20, self._playback_tick)
+
+    def _playback_tick(self):
+        self._after_id = None
+        if not self.is_playing or self._closed:
+            return
+        elapsed = time.perf_counter() - self.play_start_wall
+        new_t = self.play_start_time + elapsed
+        if new_t >= self.duration_sec:
+            self.seek_to(self.duration_sec, force_frame=True)
+            self.pause()
+            return
+        self.seek_to(new_t, force_frame=False)
+        self._schedule_next_tick()
+
+    def seek_to(self, target_sec: float, force_frame: bool = False, update_scrubber: bool = True):
+        target_sec = float(np.clip(target_sec, 0.0, self.duration_sec))
+        self.current_time = target_sec
+
+        if update_scrubber and not self._user_scrubbing:
+            self.scrubber.set(target_sec)
+
+        self.time_label.config(text=f"{target_sec:05.1f}s / {self.duration_sec:05.1f}s")
+        self._render_video_frame(target_sec, force_seek=force_frame)
+        self._update_active_tab_cursors(target_sec)
+        self._update_current_second_advice(int(min(self.T - 1, max(0, int(target_sec)))))
+
+    def _render_video_frame(self, target_sec: float, force_seek: bool = False):
+        target_idx = int(min(self.total_frames - 1, max(0, round(target_sec * self.fps))))
+        if not force_seek and target_idx == self.last_read_frame:
+            return
+
+        delta = target_idx - self.last_read_frame
+        if not force_seek and self.last_read_frame >= 0 and 1 <= delta <= 10:
+            for _ in range(delta - 1):
+                if not self.cap.grab():
+                    break
+        elif force_seek or target_idx != self.last_read_frame + 1:
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, target_idx)
+
+        ret, frame = self.cap.read()
+        if not ret and target_idx > 0:
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, max(0, target_idx - 1))
+            ret, frame = self.cap.read()
+        if not ret:
+            return
+
+        self.last_read_frame = target_idx
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        h, w = rgb.shape[:2]
+        box_w, box_h = 390, 430
+        scale = min(box_w / max(1, w), box_h / max(1, h))
+        new_w, new_h = max(1, int(w * scale)), max(1, int(h * scale))
+        resized = cv2.resize(rgb, (new_w, new_h), interpolation=cv2.INTER_AREA)
+        img = self.Image.fromarray(resized)
+        photo = self.ImageTk.PhotoImage(image=img)
+        self._photo_ref = photo
+        self.video_box.config(image=photo)
+
+    def _update_active_tab_cursors(self, target_sec: float):
+        try:
+            selected_tab = self.notebook.select()
+        except Exception:
+            return
+        tab_info = self.chart_tabs.get(str(selected_tab))
+        if not tab_info:
+            return
+
+        canvas = tab_info["canvas"]
+        fig = tab_info["fig"]
+        cursors = tab_info["cursors"]
+        bg = tab_info["bg"]
+
+        for _, line in cursors:
+            line.set_xdata([target_sec, target_sec])
+
+        if bg is not None:
+            try:
+                canvas.restore_region(bg)
+                for ax, line in cursors:
+                    ax.draw_artist(line)
+                canvas.blit(fig.bbox)
+                return
+            except Exception:
+                pass
+        canvas.draw_idle()
+
+    def _update_current_second_advice(self, sec_idx: int):
+        if sec_idx == self.last_advice_sec:
+            return
+        self.last_advice_sec = sec_idx
+
+        s_val = float(self.sec_scores[sec_idx])
+        in_broll = any(s_k <= sec_idx < e_k for s_k, e_k, _ in self.schedule)
+        low_comp = s_val < self.threshold
+
+        if in_broll:
+            badge_txt = f"第 {sec_idx} 秒 | 綜合評分 {s_val:+.3f} | ★ 建議切入 B-Roll"
+            badge_bg, badge_fg = "#78350f", "#fde68a"
+        elif low_comp:
+            badge_txt = f"第 {sec_idx} 秒 | 綜合評分 {s_val:+.3f} (< {self.threshold:.2f}) | ▲ 綜合評分過低"
+            badge_bg, badge_fg = "#7f1d1d", "#fecaca"
+        else:
+            badge_txt = f"第 {sec_idx} 秒 | 綜合評分 {s_val:+.3f} | 表現正常"
+            badge_bg, badge_fg = "#0f172a", "#38bdf8"
+
+        self.status_badge.config(text=badge_txt, bg=badge_bg, fg=badge_fg)
+
+        sec_issues = self.diag_result["per_second_issues"][sec_idx]
+        local_issues = [it for it in sec_issues if not it["is_global"]]
+        global_issues = [it for it in sec_issues if it["is_global"]]
+
+        lines = []
+        if in_broll:
+            lines.append("【切鏡指引】此秒綜合評分過低，已排入建議 B-Roll 切鏡覆蓋區間。")
+        elif low_comp:
+            lines.append("【切鏡指引】此秒綜合評分過低，建議穿插 B-Roll 或針對下方項目優先調整。")
+
+        if local_issues:
+            lines.append(f"【此秒需調整項目（共 {len(local_issues)} 項）】")
+            for idx_i, it in enumerate(local_issues, 1):
+                lines.append(
+                    f" {idx_i}. [{it['modality']}] {it['feature_label']} (Z={it['z_score']:+.2f})\n"
+                    f"    問題：{it['issue']}\n    建議：{it['suggestion']}"
+                )
+        elif not in_broll and not low_comp:
+            lines.append("【此秒表現】局部畫面與表情指標皆高於門檻。")
+
+        if global_issues:
+            lines.append("\n【全片通用提醒】")
+            for it in global_issues:
+                lines.append(f" • {it['feature_label']} (Z={it['z_score']:+.2f})：{it['suggestion']}")
+
+        self.advice_text.config(state=self.tk.NORMAL)
+        self.advice_text.delete("1.0", self.tk.END)
+        self.advice_text.insert("1.0", "\n".join(lines))
+        self.advice_text.config(state=self.tk.DISABLED)
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        self.pause()
+        try:
+            if self.cap is not None and self.cap.isOpened():
+                self.cap.release()
+        except Exception:
+            pass
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+
+def launch_diagnostic_viewer(
+    video_path: Path,
+    raw_series: np.ndarray,
+    z_mat: np.ndarray,
+    good_mean: np.ndarray,
+    sec_scores: np.ndarray,
+    frame_risks: np.ndarray,
+    schedule: list,
+    diag_result: dict,
+    pred_label: str,
+    probs: np.ndarray,
+    rho_a: float,
+    threshold: float,
+):
+    import tkinter as tk
+
+    root = tk.Tk()
+    ReelsDiagnosticViewer(
+        root=root,
+        video_path=video_path,
+        raw_series=raw_series,
+        z_mat=z_mat,
+        good_mean=good_mean,
+        sec_scores=sec_scores,
+        frame_risks=frame_risks,
+        schedule=schedule,
+        diag_result=diag_result,
+        pred_label=pred_label,
+        probs=probs,
+        rho_a=rho_a,
+        threshold=threshold,
+    )
+    root.mainloop()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Reels 33 維多模態秒級診斷與 B-Roll 排程工具")
     parser.add_argument("video_path", type=str, help="輸入待診斷的短影音 MP4 路徑")
+    parser.add_argument("--threshold", type=float, default=-0.35, help="綜合評分觸發 B-Roll 門檻 (預設 -0.35)")
+    parser.add_argument("--feat-threshold", type=float, default=-1.0, help="單項特徵需改進 Z-score 門檻 (預設 -1.0)")
     parser.add_argument("--rho-a", type=float, default=0.70, help="最低 A-Roll 講者保留比例 (預設 0.70)")
-    parser.add_argument("--out-dir", type=str, default=str(CURRENT_DIR / "diagnostic_outputs"),
-                        help="診斷報告與圖表輸出目錄")
+    parser.add_argument(
+        "--out-dir",
+        type=str,
+        default=str(Path(TRANSFORMER_DIR) / "diagnostic_outputs"),
+        help="診斷報告與圖表輸出目錄",
+    )
+    parser.add_argument("--no-gui", action="store_true", help="僅輸出終端機與檔案報告，不開啟互動視窗")
     args = parser.parse_args()
 
     video_path = Path(args.video_path)
@@ -715,7 +1993,7 @@ def main():
     print("=" * 88)
 
     if not MODEL_PATH.exists() or not STATS_PATH.exists():
-        print(f"[-] 找不到已訓練模型或正規化參數檔，請先執行 train_transformer_all_features.py。")
+        print("[-] 找不到已訓練模型或正規化參數檔，請先執行 train_transformer_all_features.py。")
         sys.exit(1)
 
     with open(STATS_PATH, "r", encoding="utf-8") as f:
@@ -726,7 +2004,6 @@ def main():
     vis_dim = int(stats.get("vis_dim", 8))
     geom_dim = int(stats.get("geom_dim", 20))
     aud_dim = int(stats.get("aud_dim", 5))
-    feature_names = stats.get("feature_names") or DEFAULT_FEATURE_NAMES
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = ReelsDiagnosticTransformer(
@@ -754,51 +2031,57 @@ def main():
     norm_series = (raw_series - norm_mean) / norm_std
     input_tensor = torch.tensor(norm_series, dtype=torch.float32, device=device).unsqueeze(0)
     with torch.no_grad():
-        logits, frame_risks_t, attn_weights = model(input_tensor)
+        logits, frame_risks_t, _ = model(input_tensor)
         probs = torch.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
         frame_risks = frame_risks_t.squeeze(0).cpu().numpy()
 
     pred_idx = int(np.argmax(probs))
     pred_label = TIER_NAMES[pred_idx]
 
-    # 2. GOOD 基準標準化與逐秒缺陷診斷
+    # 2. GOOD 基準標準化與逐秒多維度診斷
     good_mean, good_std = load_good_tier_baseline(norm_mean, norm_std)
     z_mat = FEATURE_POLARITY[None, :] * ((raw_series - good_mean[None, :]) / good_std[None, :])
     z_clipped = np.clip(z_mat, -3.0, 3.0)
     sec_scores = z_clipped @ FEATURE_WEIGHTS
-    gains = np.maximum(0.0, -0.35 - sec_scores)
+    gains = np.maximum(0.0, args.threshold - sec_scores)
 
     # 3. 動態規劃排程最佳 B-Roll 切鏡區間
     schedule = schedule_broll_cutaways_dp(gains, rho_a=args.rho_a)
+    diag_result = build_multifeature_diagnostics(
+        z_mat=z_mat,
+        sec_scores=sec_scores,
+        schedule=schedule,
+        threshold=args.threshold,
+        feat_threshold=args.feat_threshold,
+    )
 
-    # 輸出終端機診斷摘要
-    print("\n" + "-" * 88)
-    print(f"[預測結果] 整體品質分級: {pred_label}")
-    print(
-        f"           分佈機率 -> Bad: {probs[0] * 100:.2f}% | Neutral: {probs[1] * 100:.2f}% | Good: {probs[2] * 100:.2f}%")
-    print(f"[臉部追蹤] 有效人臉覆蓋率: {face_valid_mask.mean() * 100:.1f}% ({face_valid_mask.sum()}/{T} 秒)")
-    print("-" * 88)
-
-    if schedule:
-        total_broll = sum(e - s for s, e, _ in schedule)
-        print(f"[AI B-Roll 助推排程] (最低 A-Roll 保留率 rho_A = {args.rho_a:.2f}, 總切鏡 {total_broll}s / {T}s):")
-        for k, (s_k, e_k, g_k) in enumerate(schedule, 1):
-            seg_z = z_mat[s_k:e_k].mean(axis=0)
-            deficiency_scores = FEATURE_WEIGHTS * np.maximum(0.0, -1.0 - seg_z)
-            top_idx = int(np.argmax(deficiency_scores))
-            top_feat = feature_names[top_idx] if top_idx < len(feature_names) else f"dim_{top_idx}"
-            tip = ACTIONABLE_TIPS.get(top_feat, f"Improve {top_feat} (z = {seg_z[top_idx]:.2f}).")
-            print(
-                f"  #{k} [{s_k:02d}s - {e_k:02d}s] (時長 {e_k - s_k}s, Gain={g_k:.3f}) -> 主要瓶頸: {top_feat} (z={seg_z[top_idx]:.2f})")
-            print(f"      建議處方: {tip}")
-    else:
-        print("[AI B-Roll 助推排程] 目前各秒段表現均高於觸發門檻 (S(t) >= -0.35)，無需強制插入 B-Roll 切鏡。")
+    print_diagnostic_summary(
+        pred_label=pred_label,
+        probs=probs,
+        face_valid_mask=face_valid_mask,
+        T=T,
+        rho_a=args.rho_a,
+        threshold=args.threshold,
+        schedule=schedule,
+        diag_result=diag_result,
+    )
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = video_path.stem
     out_json = out_dir / f"{stem}_diagnostic.json"
     out_png = out_dir / f"{stem}_diagnostic.png"
+
+    broll_schedule_enriched = []
+    for seg in diag_result["segments"]:
+        if seg["in_broll_schedule"]:
+            broll_schedule_enriched.append({
+                "start_sec": seg["start_sec"],
+                "end_sec": seg["end_sec"],
+                "gain": seg["broll_gain"],
+                "broll_guidance": seg["broll_guidance"],
+                "issues": seg["issues"],
+            })
 
     report = {
         "video_path": str(video_path),
@@ -810,21 +2093,39 @@ def main():
             "good": round(float(probs[2]), 4),
         },
         "rho_a": args.rho_a,
-        "broll_schedule": [
-            {"start_sec": int(s), "end_sec": int(e), "gain": round(float(g), 4)}
-            for s, e, g in schedule
-        ],
+        "threshold": args.threshold,
+        "feat_threshold": args.feat_threshold,
+        "global_issues": diag_result["global_issues"],
+        "diagnostic_segments": diag_result["segments"],
+        "broll_schedule": broll_schedule_enriched,
         "second_level_scores": [round(float(v), 4) for v in sec_scores],
         "frame_risk_scores": [round(float(v), 4) for v in frame_risks],
     }
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
 
-    save_diagnostic_plot(sec_scores, frame_risks, schedule, pred_label, probs, args.rho_a, out_png)
+    save_diagnostic_plot(sec_scores, frame_risks, schedule, pred_label, probs, args.rho_a, out_png, args.threshold)
     print("-" * 88)
     print(f"[+] 診斷 JSON 報告已儲存: {out_json}")
     print(f"[+] 視覺化診斷圖表已儲存: {out_png}")
     print("=" * 88)
+
+    if not args.no_gui:
+        print("[*] 正在開啟互動式診斷播放視窗...")
+        launch_diagnostic_viewer(
+            video_path=video_path,
+            raw_series=raw_series,
+            z_mat=z_mat,
+            good_mean=good_mean,
+            sec_scores=sec_scores,
+            frame_risks=frame_risks,
+            schedule=schedule,
+            diag_result=diag_result,
+            pred_label=pred_label,
+            probs=probs,
+            rho_a=args.rho_a,
+            threshold=args.threshold,
+        )
 
 
 if __name__ == "__main__":

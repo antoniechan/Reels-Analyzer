@@ -1,0 +1,1958 @@
+{
+  "video_path": "C:\\Users\\Anthony\\Desktop\\video_001.mp4",
+  "duration_sec": 61,
+  "predicted_tier": "BAD (Bottom 25%)",
+  "tier_probabilities": {
+    "bad": 0.4236,
+    "neutral": 0.4198,
+    "good": 0.1566
+  },
+  "rho_a": 0.4,
+  "threshold": -0.1,
+  "feat_threshold": -1.0,
+  "global_issues": [
+    {
+      "index": 4,
+      "feature_label": "整體色彩飽和度",
+      "modality": "視覺光影",
+      "z_score": -3.51,
+      "priority": 0.10043,
+      "issue": "畫面色彩飽和度偏低（偏灰白）",
+      "suggestion": "適度提升自然飽和度（Vibrance），避免畫面顯得灰暗平淡。",
+      "is_global": true,
+      "affected_ratio": 1.0
+    },
+    {
+      "index": 3,
+      "feature_label": "畫面清晰度與銳利度",
+      "modality": "視覺光影",
+      "z_score": -1.95,
+      "priority": 0.03783,
+      "issue": "畫面清晰度／對焦銳利度不足",
+      "suggestion": "確認鏡頭準焦於眼部並清潔鏡片，後製可適度加強銳利度。",
+      "is_global": true,
+      "affected_ratio": 0.918
+    },
+    {
+      "index": 5,
+      "feature_label": "膚色暖度與氣色",
+      "modality": "視覺光影",
+      "z_score": -1.58,
+      "priority": 0.02303,
+      "issue": "臉部氣色／色溫偏冷",
+      "suggestion": "微調白平衡至較溫潤的色溫（約 3200K–4500K），讓膚色呈現健康紅潤感。",
+      "is_global": true,
+      "affected_ratio": 1.0
+    },
+    {
+      "index": 1,
+      "feature_label": "畫面整體亮度",
+      "modality": "視覺光影",
+      "z_score": -1.25,
+      "priority": 0.00998,
+      "issue": "畫面整體亮度偏暗（曝光不足）",
+      "suggestion": "提高主光亮度或拉高曝光補償，確保主體畫面明亮清晰。",
+      "is_global": true,
+      "affected_ratio": 0.902
+    }
+  ],
+  "diagnostic_segments": [
+    {
+      "start_sec": 0,
+      "end_sec": 5,
+      "duration_sec": 5,
+      "state": "feature_issue",
+      "avg_composite_score": 0.0094,
+      "min_composite_score": -0.0949,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.43,
+          "priority": 0.01727,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 5,
+      "end_sec": 7,
+      "duration_sec": 2,
+      "state": "scheduled_broll",
+      "avg_composite_score": -0.1052,
+      "min_composite_score": -0.1409,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": true,
+      "broll_gain": 0.0409,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -1.43,
+          "priority": 0.0275,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        },
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.44,
+          "priority": 0.01757,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 7,
+      "end_sec": 11,
+      "duration_sec": 4,
+      "state": "feature_issue",
+      "avg_composite_score": 0.0232,
+      "min_composite_score": -0.0915,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.46,
+          "priority": 0.01826,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 11,
+      "end_sec": 12,
+      "duration_sec": 1,
+      "state": "low_composite",
+      "avg_composite_score": -0.1275,
+      "min_composite_score": -0.1275,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分過低（受 A-Roll 保留比例或開場保護限制未自動切鏡）→ 建議優先修正上述項目，或視情況穿插 B-Roll",
+      "issues": [
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -1.43,
+          "priority": 0.0275,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        },
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.5,
+          "priority": 0.01996,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 12,
+      "end_sec": 14,
+      "duration_sec": 2,
+      "state": "feature_issue",
+      "avg_composite_score": 0.1378,
+      "min_composite_score": 0.1011,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.49,
+          "priority": 0.01948,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 14,
+      "end_sec": 19,
+      "duration_sec": 5,
+      "state": "scheduled_broll",
+      "avg_composite_score": -0.0541,
+      "min_composite_score": -0.1394,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": true,
+      "broll_gain": 0.0978,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -0.99,
+          "priority": 0.0196,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        },
+        {
+          "index": 17,
+          "feature_label": "面中與鼻唇溝峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -0.79,
+          "priority": 0.00516,
+          "issue": "面中部位缺乏表情張力峰值",
+          "suggestion": "於重點字句加強咬字與面中表情張力，讓神情更生動。",
+          "is_global": false
+        },
+        {
+          "index": 18,
+          "feature_label": "面中與鼻唇溝平均動態",
+          "modality": "臉部微表情",
+          "z_score": -0.7,
+          "priority": 0.00362,
+          "issue": "面中微表情動態過少",
+          "suggestion": "增加微笑或生動講解時的面頰牽動，提升自然感。",
+          "is_global": false
+        },
+        {
+          "index": 25,
+          "feature_label": "全臉峰值微表情張力",
+          "modality": "臉部微表情",
+          "z_score": -0.69,
+          "priority": 0.00341,
+          "issue": "全臉缺乏高張力的表情亮點",
+          "suggestion": "在重要觀點處結合表情變化與手勢動作，或切入 B-Roll 輔助說明。",
+          "is_global": false
+        },
+        {
+          "index": 16,
+          "feature_label": "面中與鼻唇溝平均形變",
+          "modality": "臉部微表情",
+          "z_score": -0.62,
+          "priority": 0.00216,
+          "issue": "面中表情牽動幅度偏小",
+          "suggestion": "提升說話時的表情豐富度與蘋果肌帶動，避免中臉僵硬。",
+          "is_global": false
+        },
+        {
+          "index": 13,
+          "feature_label": "眼周峰值微笑張力",
+          "modality": "臉部微表情",
+          "z_score": -0.6,
+          "priority": 0.00176,
+          "issue": "眼周缺乏真誠微笑或神態張力峰值",
+          "suggestion": "適度加入真誠微笑或眼神放大強調；若語氣需嚴肅敘事可考慮穿插 B-Roll。",
+          "is_global": false
+        },
+        {
+          "index": 27,
+          "feature_label": "全臉峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -0.58,
+          "priority": 0.00138,
+          "issue": "全臉缺乏瞬時表情切換活力",
+          "suggestion": "透過氣口剪輯（Jump Cut）或表情變化節奏提升畫面動態活力。",
+          "is_global": false
+        },
+        {
+          "index": 15,
+          "feature_label": "眼周峰值眼神活力",
+          "modality": "臉部微表情",
+          "z_score": -0.55,
+          "priority": 0.00084,
+          "issue": "眼周缺乏即時情緒反應峰值",
+          "suggestion": "在金句或舉例處透過眼神神情變化強化情感傳達。",
+          "is_global": false
+        },
+        {
+          "index": 19,
+          "feature_label": "面中與鼻唇溝峰值動態",
+          "modality": "臉部微表情",
+          "z_score": -0.53,
+          "priority": 0.00055,
+          "issue": "面中瞬時表情變化偏弱",
+          "suggestion": "在語氣轉折處搭配更鮮明的表情切換，維持視覺新鮮感。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 19,
+      "end_sec": 22,
+      "duration_sec": 3,
+      "state": "feature_issue",
+      "avg_composite_score": 0.0931,
+      "min_composite_score": -0.0289,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.32,
+          "priority": 0.01269,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 22,
+      "end_sec": 27,
+      "duration_sec": 5,
+      "state": "scheduled_broll",
+      "avg_composite_score": -0.0731,
+      "min_composite_score": -0.1361,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": true,
+      "broll_gain": 0.0624,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.51,
+          "priority": 0.02041,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        },
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -0.79,
+          "priority": 0.00064,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 27,
+      "end_sec": 28,
+      "duration_sec": 1,
+      "state": "feature_issue",
+      "avg_composite_score": 0.1987,
+      "min_composite_score": 0.1987,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.49,
+          "priority": 0.01967,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 28,
+      "end_sec": 29,
+      "duration_sec": 1,
+      "state": "low_composite",
+      "avg_composite_score": -0.1318,
+      "min_composite_score": -0.1318,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分過低（受 A-Roll 保留比例或開場保護限制未自動切鏡）→ 建議優先修正上述項目，或視情況穿插 B-Roll",
+      "issues": [
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -1.43,
+          "priority": 0.0275,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        },
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.45,
+          "priority": 0.01789,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 29,
+      "end_sec": 30,
+      "duration_sec": 1,
+      "state": "feature_issue",
+      "avg_composite_score": -0.0246,
+      "min_composite_score": -0.0246,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.5,
+          "priority": 0.02011,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 30,
+      "end_sec": 33,
+      "duration_sec": 3,
+      "state": "scheduled_broll",
+      "avg_composite_score": -0.0847,
+      "min_composite_score": -0.209,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": true,
+      "broll_gain": 0.1511,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.5,
+          "priority": 0.02,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        },
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -0.58,
+          "priority": 0.00064,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 33,
+      "end_sec": 36,
+      "duration_sec": 3,
+      "state": "feature_issue",
+      "avg_composite_score": 0.1037,
+      "min_composite_score": -0.0428,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.49,
+          "priority": 0.01957,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 36,
+      "end_sec": 40,
+      "duration_sec": 4,
+      "state": "scheduled_broll",
+      "avg_composite_score": 0.0315,
+      "min_composite_score": -0.1456,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": true,
+      "broll_gain": 0.0562,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.31,
+          "priority": 0.01255,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 41,
+      "end_sec": 42,
+      "duration_sec": 1,
+      "state": "low_composite",
+      "avg_composite_score": -0.1014,
+      "min_composite_score": -0.1014,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分過低（受 A-Roll 保留比例或開場保護限制未自動切鏡）→ 建議優先修正上述項目，或視情況穿插 B-Roll",
+      "issues": [
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -1.43,
+          "priority": 0.0275,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        },
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.02,
+          "priority": 0.00075,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 43,
+      "end_sec": 44,
+      "duration_sec": 1,
+      "state": "feature_issue",
+      "avg_composite_score": -0.0669,
+      "min_composite_score": -0.0669,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -1.43,
+          "priority": 0.0275,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 44,
+      "end_sec": 47,
+      "duration_sec": 3,
+      "state": "scheduled_broll",
+      "avg_composite_score": -0.3565,
+      "min_composite_score": -0.5205,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": true,
+      "broll_gain": 0.7695,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 20,
+          "feature_label": "口周與嘴角平均形變",
+          "modality": "臉部微表情",
+          "z_score": -1.3,
+          "priority": 0.00533,
+          "issue": "口型開合與嘴角張力偏弱",
+          "suggestion": "說話咬字再清晰飽滿一些，嘴角適度上揚以增強感染力。",
+          "is_global": false
+        },
+        {
+          "index": 24,
+          "feature_label": "全臉平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -1.29,
+          "priority": 0.00526,
+          "issue": "整體臉部微表情偏少（顯得略僵硬）",
+          "suggestion": "放鬆臉部肌肉並適度加入自然表情與點頭，避免單調站樁口播。",
+          "is_global": false
+        },
+        {
+          "index": 25,
+          "feature_label": "全臉峰值微表情張力",
+          "modality": "臉部微表情",
+          "z_score": -1.28,
+          "priority": 0.00506,
+          "issue": "全臉缺乏高張力的表情亮點",
+          "suggestion": "在重要觀點處結合表情變化與手勢動作，或切入 B-Roll 輔助說明。",
+          "is_global": false
+        },
+        {
+          "index": 21,
+          "feature_label": "口周與嘴角峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -1.26,
+          "priority": 0.00473,
+          "issue": "口周與嘴角缺乏重點表達幅度",
+          "suggestion": "在關鍵動詞與結論字詞加大口型張合，強化節奏表現。",
+          "is_global": false
+        },
+        {
+          "index": 26,
+          "feature_label": "全臉平均動態幅度",
+          "modality": "臉部微表情",
+          "z_score": -1.18,
+          "priority": 0.00329,
+          "issue": "整體臉部動態過靜（疑似長時間靜態畫面）",
+          "suggestion": "增加自然頭部微幅擺動、手勢互動，或適時插入 B-Roll 打破單調感。",
+          "is_global": false
+        },
+        {
+          "index": 16,
+          "feature_label": "面中與鼻唇溝平均形變",
+          "modality": "臉部微表情",
+          "z_score": -1.18,
+          "priority": 0.00321,
+          "issue": "面中表情牽動幅度偏小",
+          "suggestion": "提升說話時的表情豐富度與蘋果肌帶動，避免中臉僵硬。",
+          "is_global": false
+        },
+        {
+          "index": 22,
+          "feature_label": "口周與嘴角平均動態",
+          "modality": "臉部微表情",
+          "z_score": -1.13,
+          "priority": 0.00233,
+          "issue": "口部動作速率偏平緩",
+          "suggestion": "提高口播語調與唇部動作清晰度，避免含糊平直的讀稿感。",
+          "is_global": false
+        },
+        {
+          "index": 17,
+          "feature_label": "面中與鼻唇溝峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -1.12,
+          "priority": 0.00222,
+          "issue": "面中部位缺乏表情張力峰值",
+          "suggestion": "於重點字句加強咬字與面中表情張力，讓神情更生動。",
+          "is_global": false
+        },
+        {
+          "index": 9,
+          "feature_label": "眉額區峰值表情張力",
+          "modality": "臉部微表情",
+          "z_score": -1.1,
+          "priority": 0.00179,
+          "issue": "眉額區缺乏關鍵時刻的表情重音",
+          "suggestion": "在核心結論處做出明顯的眉眼強調動作，強化畫面說服力。",
+          "is_global": false
+        },
+        {
+          "index": 27,
+          "feature_label": "全臉峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -1.09,
+          "priority": 0.00171,
+          "issue": "全臉缺乏瞬時表情切換活力",
+          "suggestion": "透過氣口剪輯（Jump Cut）或表情變化節奏提升畫面動態活力。",
+          "is_global": false
+        },
+        {
+          "index": 13,
+          "feature_label": "眼周峰值微笑張力",
+          "modality": "臉部微表情",
+          "z_score": -1.08,
+          "priority": 0.00148,
+          "issue": "眼周缺乏真誠微笑或神態張力峰值",
+          "suggestion": "適度加入真誠微笑或眼神放大強調；若語氣需嚴肅敘事可考慮穿插 B-Roll。",
+          "is_global": false
+        },
+        {
+          "index": 18,
+          "feature_label": "面中與鼻唇溝平均動態",
+          "modality": "臉部微表情",
+          "z_score": -1.08,
+          "priority": 0.00139,
+          "issue": "面中微表情動態過少",
+          "suggestion": "增加微笑或生動講解時的面頰牽動，提升自然感。",
+          "is_global": false
+        },
+        {
+          "index": 12,
+          "feature_label": "眼周平均微笑形變",
+          "modality": "臉部微表情",
+          "z_score": -1.05,
+          "priority": 0.00089,
+          "issue": "眼周神態偏平淡、親和力不足",
+          "suggestion": "保持眼神聚焦鏡頭並帶入自然微笑（眼輪匝肌帶動），拉近觀眾距離。",
+          "is_global": false
+        },
+        {
+          "index": 8,
+          "feature_label": "眉額區平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -1.02,
+          "priority": 0.0004,
+          "issue": "眉額表情幅度偏低（語氣視覺張力較平）",
+          "suggestion": "講到重點轉折或疑問句時，適度加入挑眉與額肌連動表情。",
+          "is_global": false
+        },
+        {
+          "index": 11,
+          "feature_label": "眉額區峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -1.0,
+          "priority": 0.00018,
+          "issue": "眉額區缺乏瞬間爆發的表情節奏",
+          "suggestion": "配合反問或驚訝語句加快眉眼動作轉換，提升前段留存感。",
+          "is_global": false
+        },
+        {
+          "index": 14,
+          "feature_label": "眼周平均眼神動態",
+          "modality": "臉部微表情",
+          "z_score": -1.01,
+          "priority": 0.00018,
+          "issue": "眼周動態變化偏弱（眼神略顯呆滯）",
+          "suggestion": "增加自然的眨眼節奏與視線微動，提升對鏡口播的互動感。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 47,
+      "end_sec": 50,
+      "duration_sec": 3,
+      "state": "low_composite",
+      "avg_composite_score": -0.1978,
+      "min_composite_score": -0.3138,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分過低（受 A-Roll 保留比例或開場保護限制未自動切鏡）→ 建議優先修正上述項目，或視情況穿插 B-Roll",
+      "issues": [
+        {
+          "index": 20,
+          "feature_label": "口周與嘴角平均形變",
+          "modality": "臉部微表情",
+          "z_score": -1.3,
+          "priority": 0.00533,
+          "issue": "口型開合與嘴角張力偏弱",
+          "suggestion": "說話咬字再清晰飽滿一些，嘴角適度上揚以增強感染力。",
+          "is_global": false
+        },
+        {
+          "index": 24,
+          "feature_label": "全臉平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -1.29,
+          "priority": 0.00526,
+          "issue": "整體臉部微表情偏少（顯得略僵硬）",
+          "suggestion": "放鬆臉部肌肉並適度加入自然表情與點頭，避免單調站樁口播。",
+          "is_global": false
+        },
+        {
+          "index": 25,
+          "feature_label": "全臉峰值微表情張力",
+          "modality": "臉部微表情",
+          "z_score": -1.28,
+          "priority": 0.00506,
+          "issue": "全臉缺乏高張力的表情亮點",
+          "suggestion": "在重要觀點處結合表情變化與手勢動作，或切入 B-Roll 輔助說明。",
+          "is_global": false
+        },
+        {
+          "index": 21,
+          "feature_label": "口周與嘴角峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -1.26,
+          "priority": 0.00473,
+          "issue": "口周與嘴角缺乏重點表達幅度",
+          "suggestion": "在關鍵動詞與結論字詞加大口型張合，強化節奏表現。",
+          "is_global": false
+        },
+        {
+          "index": 26,
+          "feature_label": "全臉平均動態幅度",
+          "modality": "臉部微表情",
+          "z_score": -1.18,
+          "priority": 0.00329,
+          "issue": "整體臉部動態過靜（疑似長時間靜態畫面）",
+          "suggestion": "增加自然頭部微幅擺動、手勢互動，或適時插入 B-Roll 打破單調感。",
+          "is_global": false
+        },
+        {
+          "index": 16,
+          "feature_label": "面中與鼻唇溝平均形變",
+          "modality": "臉部微表情",
+          "z_score": -1.18,
+          "priority": 0.00321,
+          "issue": "面中表情牽動幅度偏小",
+          "suggestion": "提升說話時的表情豐富度與蘋果肌帶動，避免中臉僵硬。",
+          "is_global": false
+        },
+        {
+          "index": 22,
+          "feature_label": "口周與嘴角平均動態",
+          "modality": "臉部微表情",
+          "z_score": -1.13,
+          "priority": 0.00233,
+          "issue": "口部動作速率偏平緩",
+          "suggestion": "提高口播語調與唇部動作清晰度，避免含糊平直的讀稿感。",
+          "is_global": false
+        },
+        {
+          "index": 17,
+          "feature_label": "面中與鼻唇溝峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -1.12,
+          "priority": 0.00222,
+          "issue": "面中部位缺乏表情張力峰值",
+          "suggestion": "於重點字句加強咬字與面中表情張力，讓神情更生動。",
+          "is_global": false
+        },
+        {
+          "index": 9,
+          "feature_label": "眉額區峰值表情張力",
+          "modality": "臉部微表情",
+          "z_score": -1.1,
+          "priority": 0.00179,
+          "issue": "眉額區缺乏關鍵時刻的表情重音",
+          "suggestion": "在核心結論處做出明顯的眉眼強調動作，強化畫面說服力。",
+          "is_global": false
+        },
+        {
+          "index": 27,
+          "feature_label": "全臉峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -1.09,
+          "priority": 0.00171,
+          "issue": "全臉缺乏瞬時表情切換活力",
+          "suggestion": "透過氣口剪輯（Jump Cut）或表情變化節奏提升畫面動態活力。",
+          "is_global": false
+        },
+        {
+          "index": 13,
+          "feature_label": "眼周峰值微笑張力",
+          "modality": "臉部微表情",
+          "z_score": -1.08,
+          "priority": 0.00148,
+          "issue": "眼周缺乏真誠微笑或神態張力峰值",
+          "suggestion": "適度加入真誠微笑或眼神放大強調；若語氣需嚴肅敘事可考慮穿插 B-Roll。",
+          "is_global": false
+        },
+        {
+          "index": 18,
+          "feature_label": "面中與鼻唇溝平均動態",
+          "modality": "臉部微表情",
+          "z_score": -1.08,
+          "priority": 0.00139,
+          "issue": "面中微表情動態過少",
+          "suggestion": "增加微笑或生動講解時的面頰牽動，提升自然感。",
+          "is_global": false
+        },
+        {
+          "index": 12,
+          "feature_label": "眼周平均微笑形變",
+          "modality": "臉部微表情",
+          "z_score": -1.05,
+          "priority": 0.00089,
+          "issue": "眼周神態偏平淡、親和力不足",
+          "suggestion": "保持眼神聚焦鏡頭並帶入自然微笑（眼輪匝肌帶動），拉近觀眾距離。",
+          "is_global": false
+        },
+        {
+          "index": 8,
+          "feature_label": "眉額區平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -1.02,
+          "priority": 0.0004,
+          "issue": "眉額表情幅度偏低（語氣視覺張力較平）",
+          "suggestion": "講到重點轉折或疑問句時，適度加入挑眉與額肌連動表情。",
+          "is_global": false
+        },
+        {
+          "index": 11,
+          "feature_label": "眉額區峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -1.0,
+          "priority": 0.00018,
+          "issue": "眉額區缺乏瞬間爆發的表情節奏",
+          "suggestion": "配合反問或驚訝語句加快眉眼動作轉換，提升前段留存感。",
+          "is_global": false
+        },
+        {
+          "index": 14,
+          "feature_label": "眼周平均眼神動態",
+          "modality": "臉部微表情",
+          "z_score": -1.01,
+          "priority": 0.00018,
+          "issue": "眼周動態變化偏弱（眼神略顯呆滯）",
+          "suggestion": "增加自然的眨眼節奏與視線微動，提升對鏡口播的互動感。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 50,
+      "end_sec": 55,
+      "duration_sec": 5,
+      "state": "scheduled_broll",
+      "avg_composite_score": -0.1033,
+      "min_composite_score": -0.3453,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": true,
+      "broll_gain": 0.2969,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 25,
+          "feature_label": "全臉峰值微表情張力",
+          "modality": "臉部微表情",
+          "z_score": -0.99,
+          "priority": 0.00889,
+          "issue": "全臉缺乏高張力的表情亮點",
+          "suggestion": "在重要觀點處結合表情變化與手勢動作，或切入 B-Roll 輔助說明。",
+          "is_global": false
+        },
+        {
+          "index": 17,
+          "feature_label": "面中與鼻唇溝峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -0.95,
+          "priority": 0.00816,
+          "issue": "面中部位缺乏表情張力峰值",
+          "suggestion": "於重點字句加強咬字與面中表情張力，讓神情更生動。",
+          "is_global": false
+        },
+        {
+          "index": 21,
+          "feature_label": "口周與嘴角峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -0.94,
+          "priority": 0.00795,
+          "issue": "口周與嘴角缺乏重點表達幅度",
+          "suggestion": "在關鍵動詞與結論字詞加大口型張合，強化節奏表現。",
+          "is_global": false
+        },
+        {
+          "index": 16,
+          "feature_label": "面中與鼻唇溝平均形變",
+          "modality": "臉部微表情",
+          "z_score": -0.89,
+          "priority": 0.00705,
+          "issue": "面中表情牽動幅度偏小",
+          "suggestion": "提升說話時的表情豐富度與蘋果肌帶動，避免中臉僵硬。",
+          "is_global": false
+        },
+        {
+          "index": 18,
+          "feature_label": "面中與鼻唇溝平均動態",
+          "modality": "臉部微表情",
+          "z_score": -0.88,
+          "priority": 0.00693,
+          "issue": "面中微表情動態過少",
+          "suggestion": "增加微笑或生動講解時的面頰牽動，提升自然感。",
+          "is_global": false
+        },
+        {
+          "index": 27,
+          "feature_label": "全臉峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -0.86,
+          "priority": 0.00642,
+          "issue": "全臉缺乏瞬時表情切換活力",
+          "suggestion": "透過氣口剪輯（Jump Cut）或表情變化節奏提升畫面動態活力。",
+          "is_global": false
+        },
+        {
+          "index": 20,
+          "feature_label": "口周與嘴角平均形變",
+          "modality": "臉部微表情",
+          "z_score": -0.85,
+          "priority": 0.00629,
+          "issue": "口型開合與嘴角張力偏弱",
+          "suggestion": "說話咬字再清晰飽滿一些，嘴角適度上揚以增強感染力。",
+          "is_global": false
+        },
+        {
+          "index": 24,
+          "feature_label": "全臉平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -0.84,
+          "priority": 0.00607,
+          "issue": "整體臉部微表情偏少（顯得略僵硬）",
+          "suggestion": "放鬆臉部肌肉並適度加入自然表情與點頭，避免單調站樁口播。",
+          "is_global": false
+        },
+        {
+          "index": 26,
+          "feature_label": "全臉平均動態幅度",
+          "modality": "臉部微表情",
+          "z_score": -0.82,
+          "priority": 0.00583,
+          "issue": "整體臉部動態過靜（疑似長時間靜態畫面）",
+          "suggestion": "增加自然頭部微幅擺動、手勢互動，或適時插入 B-Roll 打破單調感。",
+          "is_global": false
+        },
+        {
+          "index": 13,
+          "feature_label": "眼周峰值微笑張力",
+          "modality": "臉部微表情",
+          "z_score": -0.82,
+          "priority": 0.00579,
+          "issue": "眼周缺乏真誠微笑或神態張力峰值",
+          "suggestion": "適度加入真誠微笑或眼神放大強調；若語氣需嚴肅敘事可考慮穿插 B-Roll。",
+          "is_global": false
+        },
+        {
+          "index": 22,
+          "feature_label": "口周與嘴角平均動態",
+          "modality": "臉部微表情",
+          "z_score": -0.78,
+          "priority": 0.00498,
+          "issue": "口部動作速率偏平緩",
+          "suggestion": "提高口播語調與唇部動作清晰度，避免含糊平直的讀稿感。",
+          "is_global": false
+        },
+        {
+          "index": 15,
+          "feature_label": "眼周峰值眼神活力",
+          "modality": "臉部微表情",
+          "z_score": -0.74,
+          "priority": 0.00435,
+          "issue": "眼周缺乏即時情緒反應峰值",
+          "suggestion": "在金句或舉例處透過眼神神情變化強化情感傳達。",
+          "is_global": false
+        },
+        {
+          "index": 12,
+          "feature_label": "眼周平均微笑形變",
+          "modality": "臉部微表情",
+          "z_score": -0.71,
+          "priority": 0.00371,
+          "issue": "眼周神態偏平淡、親和力不足",
+          "suggestion": "保持眼神聚焦鏡頭並帶入自然微笑（眼輪匝肌帶動），拉近觀眾距離。",
+          "is_global": false
+        },
+        {
+          "index": 9,
+          "feature_label": "眉額區峰值表情張力",
+          "modality": "臉部微表情",
+          "z_score": -0.68,
+          "priority": 0.00326,
+          "issue": "眉額區缺乏關鍵時刻的表情重音",
+          "suggestion": "在核心結論處做出明顯的眉眼強調動作，強化畫面說服力。",
+          "is_global": false
+        },
+        {
+          "index": 14,
+          "feature_label": "眼周平均眼神動態",
+          "modality": "臉部微表情",
+          "z_score": -0.68,
+          "priority": 0.00326,
+          "issue": "眼周動態變化偏弱（眼神略顯呆滯）",
+          "suggestion": "增加自然的眨眼節奏與視線微動，提升對鏡口播的互動感。",
+          "is_global": false
+        },
+        {
+          "index": 23,
+          "feature_label": "口周與嘴角峰值動態",
+          "modality": "臉部微表情",
+          "z_score": -0.65,
+          "priority": 0.00263,
+          "issue": "口部動態缺乏抑揚爆發點",
+          "suggestion": "在語氣重音處明確做出唇部發力與停頓，增加視聽同步感。",
+          "is_global": false
+        },
+        {
+          "index": 11,
+          "feature_label": "眉額區峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -0.62,
+          "priority": 0.00212,
+          "issue": "眉額區缺乏瞬間爆發的表情節奏",
+          "suggestion": "配合反問或驚訝語句加快眉眼動作轉換，提升前段留存感。",
+          "is_global": false
+        },
+        {
+          "index": 19,
+          "feature_label": "面中與鼻唇溝峰值動態",
+          "modality": "臉部微表情",
+          "z_score": -0.61,
+          "priority": 0.00191,
+          "issue": "面中瞬時表情變化偏弱",
+          "suggestion": "在語氣轉折處搭配更鮮明的表情切換，維持視覺新鮮感。",
+          "is_global": false
+        },
+        {
+          "index": 8,
+          "feature_label": "眉額區平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -0.53,
+          "priority": 0.00053,
+          "issue": "眉額表情幅度偏低（語氣視覺張力較平）",
+          "suggestion": "講到重點轉折或疑問句時，適度加入挑眉與額肌連動表情。",
+          "is_global": false
+        },
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -0.5,
+          "priority": 0.0004,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        },
+        {
+          "index": 10,
+          "feature_label": "眉額區平均動態速度",
+          "modality": "臉部微表情",
+          "z_score": -0.51,
+          "priority": 0.00018,
+          "issue": "眉額區動態變化過於僵硬",
+          "suggestion": "說話時讓眉毛隨語氣自然起伏，避免額頭長時間完全靜止。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 55,
+      "end_sec": 59,
+      "duration_sec": 4,
+      "state": "feature_issue",
+      "avg_composite_score": 0.1438,
+      "min_composite_score": 0.0062,
+      "composite_below_threshold": false,
+      "recommend_broll": false,
+      "in_broll_schedule": false,
+      "broll_gain": 0.0,
+      "broll_guidance": "綜合評分尚可，暫無需強制切 B-Roll → 建議針對上述項目進行調整",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.23,
+          "priority": 0.00925,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 59,
+      "end_sec": 61,
+      "duration_sec": 2,
+      "state": "scheduled_broll",
+      "avg_composite_score": 0.0199,
+      "min_composite_score": -0.1403,
+      "composite_below_threshold": true,
+      "recommend_broll": true,
+      "in_broll_schedule": true,
+      "broll_gain": 0.0403,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.2,
+          "priority": 0.00791,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    }
+  ],
+  "broll_schedule": [
+    {
+      "start_sec": 5,
+      "end_sec": 7,
+      "gain": 0.0409,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -1.43,
+          "priority": 0.0275,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        },
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.44,
+          "priority": 0.01757,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 14,
+      "end_sec": 19,
+      "gain": 0.0978,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -0.99,
+          "priority": 0.0196,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        },
+        {
+          "index": 17,
+          "feature_label": "面中與鼻唇溝峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -0.79,
+          "priority": 0.00516,
+          "issue": "面中部位缺乏表情張力峰值",
+          "suggestion": "於重點字句加強咬字與面中表情張力，讓神情更生動。",
+          "is_global": false
+        },
+        {
+          "index": 18,
+          "feature_label": "面中與鼻唇溝平均動態",
+          "modality": "臉部微表情",
+          "z_score": -0.7,
+          "priority": 0.00362,
+          "issue": "面中微表情動態過少",
+          "suggestion": "增加微笑或生動講解時的面頰牽動，提升自然感。",
+          "is_global": false
+        },
+        {
+          "index": 25,
+          "feature_label": "全臉峰值微表情張力",
+          "modality": "臉部微表情",
+          "z_score": -0.69,
+          "priority": 0.00341,
+          "issue": "全臉缺乏高張力的表情亮點",
+          "suggestion": "在重要觀點處結合表情變化與手勢動作，或切入 B-Roll 輔助說明。",
+          "is_global": false
+        },
+        {
+          "index": 16,
+          "feature_label": "面中與鼻唇溝平均形變",
+          "modality": "臉部微表情",
+          "z_score": -0.62,
+          "priority": 0.00216,
+          "issue": "面中表情牽動幅度偏小",
+          "suggestion": "提升說話時的表情豐富度與蘋果肌帶動，避免中臉僵硬。",
+          "is_global": false
+        },
+        {
+          "index": 13,
+          "feature_label": "眼周峰值微笑張力",
+          "modality": "臉部微表情",
+          "z_score": -0.6,
+          "priority": 0.00176,
+          "issue": "眼周缺乏真誠微笑或神態張力峰值",
+          "suggestion": "適度加入真誠微笑或眼神放大強調；若語氣需嚴肅敘事可考慮穿插 B-Roll。",
+          "is_global": false
+        },
+        {
+          "index": 27,
+          "feature_label": "全臉峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -0.58,
+          "priority": 0.00138,
+          "issue": "全臉缺乏瞬時表情切換活力",
+          "suggestion": "透過氣口剪輯（Jump Cut）或表情變化節奏提升畫面動態活力。",
+          "is_global": false
+        },
+        {
+          "index": 15,
+          "feature_label": "眼周峰值眼神活力",
+          "modality": "臉部微表情",
+          "z_score": -0.55,
+          "priority": 0.00084,
+          "issue": "眼周缺乏即時情緒反應峰值",
+          "suggestion": "在金句或舉例處透過眼神神情變化強化情感傳達。",
+          "is_global": false
+        },
+        {
+          "index": 19,
+          "feature_label": "面中與鼻唇溝峰值動態",
+          "modality": "臉部微表情",
+          "z_score": -0.53,
+          "priority": 0.00055,
+          "issue": "面中瞬時表情變化偏弱",
+          "suggestion": "在語氣轉折處搭配更鮮明的表情切換，維持視覺新鮮感。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 22,
+      "end_sec": 27,
+      "gain": 0.0624,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.51,
+          "priority": 0.02041,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        },
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -0.79,
+          "priority": 0.00064,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 30,
+      "end_sec": 33,
+      "gain": 0.1511,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.5,
+          "priority": 0.02,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        },
+        {
+          "index": 29,
+          "feature_label": "語調重音與抑揚頓挫",
+          "modality": "聲學與語意",
+          "z_score": -0.58,
+          "priority": 0.00064,
+          "issue": "缺乏聲學重音與抑揚頓挫",
+          "suggestion": "在關鍵詞加強語氣重音與音高起伏，必要時搭配重點提示音效（SFX）。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 36,
+      "end_sec": 40,
+      "gain": 0.0562,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.31,
+          "priority": 0.01255,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 44,
+      "end_sec": 47,
+      "gain": 0.7695,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 20,
+          "feature_label": "口周與嘴角平均形變",
+          "modality": "臉部微表情",
+          "z_score": -1.3,
+          "priority": 0.00533,
+          "issue": "口型開合與嘴角張力偏弱",
+          "suggestion": "說話咬字再清晰飽滿一些，嘴角適度上揚以增強感染力。",
+          "is_global": false
+        },
+        {
+          "index": 24,
+          "feature_label": "全臉平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -1.29,
+          "priority": 0.00526,
+          "issue": "整體臉部微表情偏少（顯得略僵硬）",
+          "suggestion": "放鬆臉部肌肉並適度加入自然表情與點頭，避免單調站樁口播。",
+          "is_global": false
+        },
+        {
+          "index": 25,
+          "feature_label": "全臉峰值微表情張力",
+          "modality": "臉部微表情",
+          "z_score": -1.28,
+          "priority": 0.00506,
+          "issue": "全臉缺乏高張力的表情亮點",
+          "suggestion": "在重要觀點處結合表情變化與手勢動作，或切入 B-Roll 輔助說明。",
+          "is_global": false
+        },
+        {
+          "index": 21,
+          "feature_label": "口周與嘴角峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -1.26,
+          "priority": 0.00473,
+          "issue": "口周與嘴角缺乏重點表達幅度",
+          "suggestion": "在關鍵動詞與結論字詞加大口型張合，強化節奏表現。",
+          "is_global": false
+        },
+        {
+          "index": 26,
+          "feature_label": "全臉平均動態幅度",
+          "modality": "臉部微表情",
+          "z_score": -1.18,
+          "priority": 0.00329,
+          "issue": "整體臉部動態過靜（疑似長時間靜態畫面）",
+          "suggestion": "增加自然頭部微幅擺動、手勢互動，或適時插入 B-Roll 打破單調感。",
+          "is_global": false
+        },
+        {
+          "index": 16,
+          "feature_label": "面中與鼻唇溝平均形變",
+          "modality": "臉部微表情",
+          "z_score": -1.18,
+          "priority": 0.00321,
+          "issue": "面中表情牽動幅度偏小",
+          "suggestion": "提升說話時的表情豐富度與蘋果肌帶動，避免中臉僵硬。",
+          "is_global": false
+        },
+        {
+          "index": 22,
+          "feature_label": "口周與嘴角平均動態",
+          "modality": "臉部微表情",
+          "z_score": -1.13,
+          "priority": 0.00233,
+          "issue": "口部動作速率偏平緩",
+          "suggestion": "提高口播語調與唇部動作清晰度，避免含糊平直的讀稿感。",
+          "is_global": false
+        },
+        {
+          "index": 17,
+          "feature_label": "面中與鼻唇溝峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -1.12,
+          "priority": 0.00222,
+          "issue": "面中部位缺乏表情張力峰值",
+          "suggestion": "於重點字句加強咬字與面中表情張力，讓神情更生動。",
+          "is_global": false
+        },
+        {
+          "index": 9,
+          "feature_label": "眉額區峰值表情張力",
+          "modality": "臉部微表情",
+          "z_score": -1.1,
+          "priority": 0.00179,
+          "issue": "眉額區缺乏關鍵時刻的表情重音",
+          "suggestion": "在核心結論處做出明顯的眉眼強調動作，強化畫面說服力。",
+          "is_global": false
+        },
+        {
+          "index": 27,
+          "feature_label": "全臉峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -1.09,
+          "priority": 0.00171,
+          "issue": "全臉缺乏瞬時表情切換活力",
+          "suggestion": "透過氣口剪輯（Jump Cut）或表情變化節奏提升畫面動態活力。",
+          "is_global": false
+        },
+        {
+          "index": 13,
+          "feature_label": "眼周峰值微笑張力",
+          "modality": "臉部微表情",
+          "z_score": -1.08,
+          "priority": 0.00148,
+          "issue": "眼周缺乏真誠微笑或神態張力峰值",
+          "suggestion": "適度加入真誠微笑或眼神放大強調；若語氣需嚴肅敘事可考慮穿插 B-Roll。",
+          "is_global": false
+        },
+        {
+          "index": 18,
+          "feature_label": "面中與鼻唇溝平均動態",
+          "modality": "臉部微表情",
+          "z_score": -1.08,
+          "priority": 0.00139,
+          "issue": "面中微表情動態過少",
+          "suggestion": "增加微笑或生動講解時的面頰牽動，提升自然感。",
+          "is_global": false
+        },
+        {
+          "index": 12,
+          "feature_label": "眼周平均微笑形變",
+          "modality": "臉部微表情",
+          "z_score": -1.05,
+          "priority": 0.00089,
+          "issue": "眼周神態偏平淡、親和力不足",
+          "suggestion": "保持眼神聚焦鏡頭並帶入自然微笑（眼輪匝肌帶動），拉近觀眾距離。",
+          "is_global": false
+        },
+        {
+          "index": 8,
+          "feature_label": "眉額區平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -1.02,
+          "priority": 0.0004,
+          "issue": "眉額表情幅度偏低（語氣視覺張力較平）",
+          "suggestion": "講到重點轉折或疑問句時，適度加入挑眉與額肌連動表情。",
+          "is_global": false
+        },
+        {
+          "index": 11,
+          "feature_label": "眉額區峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -1.0,
+          "priority": 0.00018,
+          "issue": "眉額區缺乏瞬間爆發的表情節奏",
+          "suggestion": "配合反問或驚訝語句加快眉眼動作轉換，提升前段留存感。",
+          "is_global": false
+        },
+        {
+          "index": 14,
+          "feature_label": "眼周平均眼神動態",
+          "modality": "臉部微表情",
+          "z_score": -1.01,
+          "priority": 0.00018,
+          "issue": "眼周動態變化偏弱（眼神略顯呆滯）",
+          "suggestion": "增加自然的眨眼節奏與視線微動，提升對鏡口播的互動感。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 50,
+      "end_sec": 55,
+      "gain": 0.2969,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 25,
+          "feature_label": "全臉峰值微表情張力",
+          "modality": "臉部微表情",
+          "z_score": -0.99,
+          "priority": 0.00889,
+          "issue": "全臉缺乏高張力的表情亮點",
+          "suggestion": "在重要觀點處結合表情變化與手勢動作，或切入 B-Roll 輔助說明。",
+          "is_global": false
+        },
+        {
+          "index": 17,
+          "feature_label": "面中與鼻唇溝峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -0.95,
+          "priority": 0.00816,
+          "issue": "面中部位缺乏表情張力峰值",
+          "suggestion": "於重點字句加強咬字與面中表情張力，讓神情更生動。",
+          "is_global": false
+        },
+        {
+          "index": 21,
+          "feature_label": "口周與嘴角峰值張力",
+          "modality": "臉部微表情",
+          "z_score": -0.94,
+          "priority": 0.00795,
+          "issue": "口周與嘴角缺乏重點表達幅度",
+          "suggestion": "在關鍵動詞與結論字詞加大口型張合，強化節奏表現。",
+          "is_global": false
+        },
+        {
+          "index": 16,
+          "feature_label": "面中與鼻唇溝平均形變",
+          "modality": "臉部微表情",
+          "z_score": -0.89,
+          "priority": 0.00705,
+          "issue": "面中表情牽動幅度偏小",
+          "suggestion": "提升說話時的表情豐富度與蘋果肌帶動，避免中臉僵硬。",
+          "is_global": false
+        },
+        {
+          "index": 18,
+          "feature_label": "面中與鼻唇溝平均動態",
+          "modality": "臉部微表情",
+          "z_score": -0.88,
+          "priority": 0.00693,
+          "issue": "面中微表情動態過少",
+          "suggestion": "增加微笑或生動講解時的面頰牽動，提升自然感。",
+          "is_global": false
+        },
+        {
+          "index": 27,
+          "feature_label": "全臉峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -0.86,
+          "priority": 0.00642,
+          "issue": "全臉缺乏瞬時表情切換活力",
+          "suggestion": "透過氣口剪輯（Jump Cut）或表情變化節奏提升畫面動態活力。",
+          "is_global": false
+        },
+        {
+          "index": 20,
+          "feature_label": "口周與嘴角平均形變",
+          "modality": "臉部微表情",
+          "z_score": -0.85,
+          "priority": 0.00629,
+          "issue": "口型開合與嘴角張力偏弱",
+          "suggestion": "說話咬字再清晰飽滿一些，嘴角適度上揚以增強感染力。",
+          "is_global": false
+        },
+        {
+          "index": 24,
+          "feature_label": "全臉平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -0.84,
+          "priority": 0.00607,
+          "issue": "整體臉部微表情偏少（顯得略僵硬）",
+          "suggestion": "放鬆臉部肌肉並適度加入自然表情與點頭，避免單調站樁口播。",
+          "is_global": false
+        },
+        {
+          "index": 26,
+          "feature_label": "全臉平均動態幅度",
+          "modality": "臉部微表情",
+          "z_score": -0.82,
+          "priority": 0.00583,
+          "issue": "整體臉部動態過靜（疑似長時間靜態畫面）",
+          "suggestion": "增加自然頭部微幅擺動、手勢互動，或適時插入 B-Roll 打破單調感。",
+          "is_global": false
+        },
+        {
+          "index": 13,
+          "feature_label": "眼周峰值微笑張力",
+          "modality": "臉部微表情",
+          "z_score": -0.82,
+          "priority": 0.00579,
+          "issue": "眼周缺乏真誠微笑或神態張力峰值",
+          "suggestion": "適度加入真誠微笑或眼神放大強調；若語氣需嚴肅敘事可考慮穿插 B-Roll。",
+          "is_global": false
+        },
+        {
+          "index": 22,
+          "feature_label": "口周與嘴角平均動態",
+          "modality": "臉部微表情",
+          "z_score": -0.78,
+          "priority": 0.00498,
+          "issue": "口部動作速率偏平緩",
+          "suggestion": "提高口播語調與唇部動作清晰度，避免含糊平直的讀稿感。",
+          "is_global": false
+        },
+        {
+          "index": 15,
+          "feature_label": "眼周峰值眼神活力",
+          "modality": "臉部微表情",
+          "z_score": -0.74,
+          "priority": 0.00435,
+          "issue": "眼周缺乏即時情緒反應峰值",
+          "suggestion": "在金句或舉例處透過眼神神情變化強化情感傳達。",
+          "is_global": false
+        },
+        {
+          "index": 12,
+          "feature_label": "眼周平均微笑形變",
+          "modality": "臉部微表情",
+          "z_score": -0.71,
+          "priority": 0.00371,
+          "issue": "眼周神態偏平淡、親和力不足",
+          "suggestion": "保持眼神聚焦鏡頭並帶入自然微笑（眼輪匝肌帶動），拉近觀眾距離。",
+          "is_global": false
+        },
+        {
+          "index": 9,
+          "feature_label": "眉額區峰值表情張力",
+          "modality": "臉部微表情",
+          "z_score": -0.68,
+          "priority": 0.00326,
+          "issue": "眉額區缺乏關鍵時刻的表情重音",
+          "suggestion": "在核心結論處做出明顯的眉眼強調動作，強化畫面說服力。",
+          "is_global": false
+        },
+        {
+          "index": 14,
+          "feature_label": "眼周平均眼神動態",
+          "modality": "臉部微表情",
+          "z_score": -0.68,
+          "priority": 0.00326,
+          "issue": "眼周動態變化偏弱（眼神略顯呆滯）",
+          "suggestion": "增加自然的眨眼節奏與視線微動，提升對鏡口播的互動感。",
+          "is_global": false
+        },
+        {
+          "index": 23,
+          "feature_label": "口周與嘴角峰值動態",
+          "modality": "臉部微表情",
+          "z_score": -0.65,
+          "priority": 0.00263,
+          "issue": "口部動態缺乏抑揚爆發點",
+          "suggestion": "在語氣重音處明確做出唇部發力與停頓，增加視聽同步感。",
+          "is_global": false
+        },
+        {
+          "index": 11,
+          "feature_label": "眉額區峰值動態活力",
+          "modality": "臉部微表情",
+          "z_score": -0.62,
+          "priority": 0.00212,
+          "issue": "眉額區缺乏瞬間爆發的表情節奏",
+          "suggestion": "配合反問或驚訝語句加快眉眼動作轉換，提升前段留存感。",
+          "is_global": false
+        },
+        {
+          "index": 19,
+          "feature_label": "面中與鼻唇溝峰值動態",
+          "modality": "臉部微表情",
+          "z_score": -0.61,
+          "priority": 0.00191,
+          "issue": "面中瞬時表情變化偏弱",
+          "suggestion": "在語氣轉折處搭配更鮮明的表情切換，維持視覺新鮮感。",
+          "is_global": false
+        },
+        {
+          "index": 8,
+          "feature_label": "眉額區平均微表情強度",
+          "modality": "臉部微表情",
+          "z_score": -0.53,
+          "priority": 0.00053,
+          "issue": "眉額表情幅度偏低（語氣視覺張力較平）",
+          "suggestion": "講到重點轉折或疑問句時，適度加入挑眉與額肌連動表情。",
+          "is_global": false
+        },
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -0.5,
+          "priority": 0.0004,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        },
+        {
+          "index": 10,
+          "feature_label": "眉額區平均動態速度",
+          "modality": "臉部微表情",
+          "z_score": -0.51,
+          "priority": 0.00018,
+          "issue": "眉額區動態變化過於僵硬",
+          "suggestion": "說話時讓眉毛隨語氣自然起伏，避免額頭長時間完全靜止。",
+          "is_global": false
+        }
+      ]
+    },
+    {
+      "start_sec": 59,
+      "end_sec": 61,
+      "gain": 0.0403,
+      "broll_guidance": "綜合評分過低 → 強烈建議插入 B-Roll 切鏡覆蓋（已納入最佳排程）",
+      "issues": [
+        {
+          "index": 0,
+          "feature_label": "畫面色彩豐富度",
+          "modality": "視覺光影",
+          "z_score": -1.2,
+          "priority": 0.00791,
+          "issue": "畫面色彩過於單調",
+          "suggestion": "增加畫面色彩層次，例如在背景或服裝加入適度暖色或對比色點綴。",
+          "is_global": false
+        }
+      ]
+    }
+  ],
+  "second_level_scores": [
+    0.1369,
+    -0.0949,
+    -0.092,
+    -0.0868,
+    0.1836,
+    -0.1409,
+    -0.0694,
+    0.0847,
+    -0.0864,
+    0.186,
+    -0.0915,
+    -0.1275,
+    0.1011,
+    0.1744,
+    -0.1394,
+    0.1762,
+    -0.0489,
+    -0.1333,
+    -0.1252,
+    0.1272,
+    -0.0289,
+    0.1811,
+    -0.1043,
+    -0.1063,
+    0.0967,
+    -0.1157,
+    -0.1361,
+    0.1987,
+    -0.1318,
+    -0.0246,
+    -0.209,
+    0.097,
+    -0.1421,
+    0.2064,
+    0.1474,
+    -0.0428,
+    -0.1106,
+    0.2442,
+    0.1382,
+    -0.1456,
+    0.0172,
+    -0.1014,
+    0.3408,
+    -0.0669,
+    -0.2291,
+    -0.5205,
+    -0.3199,
+    -0.1369,
+    -0.1427,
+    -0.3138,
+    -0.3453,
+    -0.0524,
+    0.0552,
+    -0.0225,
+    -0.1516,
+    0.0062,
+    0.1862,
+    0.2078,
+    0.1749,
+    0.18,
+    -0.1403
+  ],
+  "frame_risk_scores": [
+    0.5044,
+    0.4989,
+    0.497,
+    0.4982,
+    0.5008,
+    0.5039,
+    0.5081,
+    0.5148,
+    0.5239,
+    0.5317,
+    0.5339,
+    0.5289,
+    0.5179,
+    0.5057,
+    0.4991,
+    0.5012,
+    0.508,
+    0.5148,
+    0.5188,
+    0.5191,
+    0.5165,
+    0.5139,
+    0.5128,
+    0.5119,
+    0.5098,
+    0.5067,
+    0.5046,
+    0.5048,
+    0.5063,
+    0.5071,
+    0.5057,
+    0.5021,
+    0.4991,
+    0.4999,
+    0.5035,
+    0.5056,
+    0.5043,
+    0.5003,
+    0.4965,
+    0.497,
+    0.5031,
+    0.5115,
+    0.5172,
+    0.5166,
+    0.5096,
+    0.4999,
+    0.4938,
+    0.4948,
+    0.5001,
+    0.5063,
+    0.513,
+    0.5215,
+    0.5304,
+    0.5355,
+    0.5351,
+    0.5296,
+    0.5217,
+    0.5154,
+    0.5149,
+    0.5195,
+    0.5245
+  ]
+}
