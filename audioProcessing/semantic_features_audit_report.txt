@@ -1,0 +1,43 @@
+============================================================================================
+繁中健康科普短影音 Semantic Features v1 vs. v2 分辨力稽核報告
+資料規模：N = 3000 支影片（GOOD vs BAD 二分類基準 N = 1500 支）
+v2 零變異／退化欄位數：0 (無)
+============================================================================================
+
+【一、5-Fold 交叉驗證線性可分性比較 (GOOD vs BAD)】
+  • Legacy 8D (semantic_features_summary_no_minmax)  | Video-CV: AUC=0.5958, Acc=56.00% | Account-Group CV (未見創作者): AUC=0.5256, Acc=51.20%
+  • Upgraded Semantic v2 (29D)                       | Video-CV: AUC=0.7039, Acc=64.87% | Account-Group CV (未見創作者): AUC=0.6400, Acc=60.47%
+  • Semantic v2 + Fold-Safe Char-Bigram TF-IDF       | Video-CV: AUC=0.7052, Acc=64.87% | Account-Group CV (未見創作者): AUC=0.6380, Acc=60.00%
+
+【二、新版 Semantic v2 特徵分辨力排行（按 |Cohen's d| 排序，含同帳號內去均值檢定）】
+  std_abs_semantic_density       | d=-0.3629 (p=3.22e-12 ***) | within_acc_rho=-0.0666 (p=2.67e-04 ***) | good=0.1088 vs bad=0.1217
+  action_lecture_density         | d=-0.3209 (p=6.73e-10 ***) | within_acc_rho=-0.0558 (p=2.26e-03 ** ) | good=0.8679 vs bad=1.1545
+  silence_ratio                  | d=-0.3064 (p=3.76e-09 ***) | within_acc_rho=-0.0539 (p=3.17e-03 ** ) | good=0.0185 vs bad=0.0286
+  filler_density                 | d=-0.3042 (p=4.84e-09 ***) | within_acc_rho=-0.0079 (p=6.68e-01    ) | good=0.6529 vs bad=0.9700
+  hook_to_body_novelty           | d=-0.2956 (p=1.26e-08 ***) | within_acc_rho=-0.0652 (p=3.56e-04 ***) | good=0.1873 vs bad=0.2009
+  hook_5s_strength_score         | d=+0.2628 (p=4.08e-07 ***) | within_acc_rho=+0.0511 (p=5.13e-03 ** ) | good=1.1227 vs bad=0.8413
+  speech_rate_cv                 | d=-0.2581 (p=6.46e-07 ***) | within_acc_rho=-0.0564 (p=2.01e-03 ** ) | good=0.2832 vs bad=0.3039
+  second_person_density          | d=+0.2470 (p=1.91e-06 ***) | within_acc_rho=-0.0126 (p=4.92e-01    ) | good=1.6964 vs bad=1.3804
+  question_density               | d=-0.2462 (p=2.06e-06 ***) | within_acc_rho=-0.0093 (p=6.11e-01    ) | good=1.0423 vs bad=1.3088
+  tail_has_cta                   | d=+0.2278 (p=1.10e-05 ***) | within_acc_rho=+0.0383 (p=3.60e-02 *  ) | good=0.3040 vs bad=0.2053
+  cta_density                    | d=+0.2226 (p=1.74e-05 ***) | within_acc_rho=+0.0313 (p=8.70e-02    ) | good=0.2042 vs bad=0.1384
+  std_centered_drift             | d=-0.2026 (p=9.16e-05 ***) | within_acc_rho=-0.0013 (p=9.43e-01    ) | good=0.0986 vs bad=0.1021
+  hook_5s_has_number             | d=+0.1917 (p=2.12e-04 ***) | within_acc_rho=+0.0774 (p=2.21e-05 ***) | good=0.3333 vs bad=0.2467
+  hook_5s_has_second_person      | d=+0.1860 (p=3.25e-04 ***) | within_acc_rho=+0.0161 (p=3.79e-01    ) | good=0.4853 vs bad=0.3933
+  lexical_diversity_bigram       | d=+0.1432 (p=5.63e-03 ** ) | within_acc_rho=-0.0450 (p=1.38e-02 *  ) | good=0.8592 vs bad=0.8500
+  myth_neg_density               | d=-0.1369 (p=8.10e-03 ** ) | within_acc_rho=-0.0120 (p=5.10e-01    ) | good=0.4657 vs bad=0.5413
+  num_clauses                    | d=+0.1306 (p=1.16e-02 *  ) | within_acc_rho=+0.0137 (p=4.52e-01    ) | good=23.7907 vs bad=22.3653
+  numerical_evidence_density     | d=+0.1245 (p=1.60e-02 *  ) | within_acc_rho=+0.0697 (p=1.35e-04 ***) | good=1.5917 vs bad=1.4237
+  first_speech_sec               | d=-0.1231 (p=1.73e-02 *  ) | within_acc_rho=+0.0111 (p=5.43e-01    ) | good=0.0693 vs bad=0.1320
+  mean_abs_semantic_density      | d=+0.1197 (p=2.06e-02 *  ) | within_acc_rho=-0.0306 (p=9.41e-02    ) | good=0.6101 vs bad=0.6021
+  duration_sec                   | d=-0.1119 (p=3.04e-02 *  ) | within_acc_rho=+0.0507 (p=5.49e-03 ** ) | good=64.5989 vs bad=69.7231
+  list_structure_count           | d=+0.1077 (p=3.72e-02 *  ) | within_acc_rho=+0.0243 (p=1.83e-01    ) | good=1.3840 vs bad=1.1893
+  mean_cognitive_load_proxy      | d=+0.1064 (p=3.96e-02 *  ) | within_acc_rho=-0.0342 (p=6.12e-02    ) | good=0.5814 vs bad=0.5713
+  speech_rate_tps                | d=+0.0944 (p=6.79e-02    ) | within_acc_rho=-0.0408 (p=2.55e-02 *  ) | good=4.9119 vs bad=4.8048
+  pain_density                   | d=-0.0783 (p=1.30e-01    ) | within_acc_rho=-0.0028 (p=8.78e-01    ) | good=0.3789 vs bad=0.4393
+  evidence_authority_density     | d=-0.0710 (p=1.69e-01    ) | within_acc_rho=-0.0208 (p=2.54e-01    ) | good=0.2549 vs bad=0.2851
+  abs_semantic_peak_rate         | d=+0.0570 (p=2.70e-01    ) | within_acc_rho=-0.0230 (p=2.09e-01    ) | good=0.7719 vs bad=0.7599
+  mean_centered_coherence        | d=+0.0517 (p=3.17e-01    ) | within_acc_rho=+0.0541 (p=3.06e-03 ** ) | good=0.5435 vs bad=0.5405
+  mean_centered_drift            | d=-0.0111 (p=8.30e-01    ) | within_acc_rho=-0.0264 (p=1.48e-01    ) | good=0.3324 vs bad=0.3328
+  hook_5s_abs_semantic_density   | d=+0.0068 (p=8.95e-01    ) | within_acc_rho=-0.0179 (p=3.27e-01    ) | good=0.4974 vs bad=0.4966
+  max_abs_semantic_density       | d=+0.0009 (p=9.86e-01    ) | within_acc_rho=-0.0498 (p=6.39e-03 ** ) | good=0.7460 vs bad=0.7460

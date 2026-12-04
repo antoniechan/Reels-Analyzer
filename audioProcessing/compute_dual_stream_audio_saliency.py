@@ -1,10 +1,12 @@
 import os
 import re
+import sys
 import glob
 import json
 import time
 import argparse
 import warnings
+from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
@@ -12,6 +14,11 @@ import torch.nn.functional as F
 import torchaudio
 import torchaudio.transforms as T
 import torchvision.models as models
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from config import REELS_DATA_DIR, DEFAULT_REELS_CLASS_JSON, AUDIO_PROC_DIR, NEW_REELS_DIR
 
 warnings.filterwarnings("ignore")
@@ -530,20 +537,55 @@ def analyze_single_audio_with_local_transcript(
     saliency_per_sec = np.atleast_1d(saliency_per_sec)
 
     hook_window = min(5, duration_sec)
-    hook_score = float(np.mean(scores_np[:hook_window]))
     top_k = min(3, duration_sec)
+
+    # 若同目錄已有 Semantic Feature Engine v2 產出的 *_semantic.json，優先融合其去偏絕對語意密度與語篇指標
+    companion_sem_path = f"{os.path.splitext(audio_path)[0]}_semantic.json"
+    sem_v2_doc = None
+    per_sec_sem = []
+    if os.path.exists(companion_sem_path):
+        try:
+            with open(companion_sem_path, "r", encoding="utf-8") as sf:
+                sem_v2_doc = json.load(sf)
+            per_sec_sem = sem_v2_doc.get("per_second_semantic") or []
+        except Exception:
+            sem_v2_doc = None
+            per_sec_sem = []
+
+    if per_sec_sem:
+        sem_np = np.array(
+            [
+                float(per_sec_sem[min(s, len(per_sec_sem) - 1)].get("abs_semantic_density", 0.0) or 0.0)
+                for s in range(duration_sec)
+            ],
+            dtype=np.float32,
+        )
+        scores_np = 0.5 * acoust_np + 0.5 * sem_np
+
+    hook_score = float(np.mean(scores_np[:hook_window]))
     top_peak_seconds = [int(i + 1) for i in np.argsort(scores_np)[-top_k:][::-1]]
 
     second_by_second_details = []
     for s in range(duration_sec):
-        second_by_second_details.append({
+        detail = {
             "second": int(s + 1),
             "engagement_score": round(float(scores_np[s]), 6),
             "acoustic_score": round(float(acoust_np[s]), 6),
             "semantic_score": round(float(sem_np[s]), 6),
             "saliency_grad_mean": round(float(saliency_per_sec[s]), 8),
             "char_density": round(float(words_per_sec[s]), 3),
-        })
+        }
+        if per_sec_sem:
+            sem_sec = per_sec_sem[min(s, len(per_sec_sem) - 1)]
+            detail["centered_semantic_drift"] = round(float(sem_sec.get("centered_semantic_drift", 0.0) or 0.0), 4)
+            detail["centered_topic_coherence"] = round(float(sem_sec.get("centered_topic_coherence", 0.0) or 0.0), 4)
+            detail["cognitive_load_proxy"] = round(float(sem_sec.get("cognitive_load_proxy", 0.0) or 0.0), 4)
+            detail["rhetorical_engagement_signal"] = round(float(sem_sec.get("rhetorical_engagement_signal", 0.0) or 0.0), 4)
+            detail["numerical_evidence_signal"] = round(float(sem_sec.get("numerical_evidence_signal", 0.0) or 0.0), 4)
+            detail["lecture_filler_penalty"] = round(float(sem_sec.get("lecture_filler_penalty", 0.0) or 0.0), 4)
+            detail["is_silence"] = int(sem_sec.get("is_silence", 0))
+            detail["is_semantic_peak"] = int(sem_sec.get("is_semantic_peak", 0))
+        second_by_second_details.append(detail)
 
     account_folder = os.path.basename(os.path.dirname(audio_path))
     file_name = os.path.basename(audio_path)
@@ -591,6 +633,14 @@ def analyze_single_audio_with_local_transcript(
             "top_peak_seconds": top_peak_seconds,
             "mean_saliency_gradient": round(float(np.mean(saliency_2d)), 8),
             "max_saliency_gradient": round(float(np.max(saliency_2d)), 8),
+            **(
+                {
+                    "semantic_engine": sem_v2_doc.get("embedding_model", ""),
+                    "semantic_summary_features": sem_v2_doc.get("summary_features", {}),
+                }
+                if sem_v2_doc is not None
+                else {}
+            ),
         },
         "per_second_scores": [round(float(x), 6) for x in scores_np],
         "second_by_second_metrics": second_by_second_details,

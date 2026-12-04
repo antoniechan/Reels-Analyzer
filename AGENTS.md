@@ -48,8 +48,11 @@
 - [x] **全專案路徑標準化與拼字修復（Commit `f3c7f55`）**：修復 `transformer_engine_all_featuers` 拼字，統一全專案 35 支 Python 腳本改用 `config.py` 常數，並將所有 `D:\reels` 替換為 `D:\NewReels`。
 - [x] **建立跨裝置 Inter-Agent 交接文件**：建立根目錄 `AGENTS.md`。
 - [x] **升級 `crossModalTransformer/diagnose_reel_video.py` 多維度診斷與互動式視窗**：支援同一區段列出所有需修改特徵、全繁中可讀指標名稱（不顯示特徵代號）、綜合評分過低時觸發 B-Roll 切鏡指引，以及計算後自動開啟左影片播放／右同步特徵軌跡與時間指針的桌面互動視窗（含 `--no-gui` 選項）。
+- [x] **診斷並升級語意特徵引擎 v2（`audioProcessing/compute_semantics.py`）**：修復單片 Min-Max 抹平訊號、BGE-M3 CLS Pooling 錯配、無標點短句崩塌與單一健康領域向量擠壓問題，納入繁中＋廣東話語篇／修辭／節奏／前 5 秒鉤子特徵並產出全庫 3,000 支影片統計與 5-Fold CV 基準稽核報告（`analyze_semantic_features.py`）。
+- [x] **以完整 FP32 CLS-pooled BGE-M3 + 廣東話詞典重算並替換全庫 3,000 份 `*_audio_saliency.json`**：透過本機 `D:\hf_models\bge-m3` 完成 66,626 句不重複短句的 FP32 CLS 編碼與快取（`bge_m3_clause_embeddings_cache.npz`），原位更新 3,000 份 `*_semantic.json` 與 `*_audio_saliency.json`（保留既有 ResNet-18 `acoustic_score` 與 `saliency_grad_mean`，寫入去偏 `abs_semantic_density` 與 v2 逐秒／彙總欄位），同步更新 `dual_stream_audio_saliency_all_records.json` 與 `compute_dual_stream_audio_saliency.py`。
 
 ### 進行中／待辦與潛在後續任務
+- [ ] **將更新後的 `*_audio_saliency.json` 重新打包進 `*_multimodal_seq.npz` 與 Transformer `.pt`（視後續訓練需求決定）**：目前已更新全庫 3,000 份 `*_audio_saliency.json` 與 `dual_stream_audio_saliency_all_records.json`；若要讓多模態 Transformer 吃到新版 `semantic_score` 與 `engagement_score`，下一步需重跑 `crossModalAnalysis/build_multimodal_dataset.py` 與 `crossModalTransformer/prepare_transformer_dataset_all_features.py`（亦可進一步將 29D 語意／語篇特徵顯式接進時序特徵表）。
 - [ ] **將 14 維二分類模型整合進診斷工具（視後續需求決定）**：目前 `crossModalTransformer/diagnose_reel_video.py` 仍載入 33 維三分類模型（`transformer_engine_all_features/`），尚未整合最新的 14 維剪枝二分類模型（`pruned_binary_14d/`）。
 - [ ] **微幅清理項目**：`crossModalTransformer/train_transformer_all_features.py` 第 1 行 `#!/usr/bin/env python3` 前方有 4 個多餘空白（原有未異動狀態）；`crossModalTransformer/diagnostic_outputs/` 目前為未追蹤（untracked）的測試輸出目錄，視需要決定是否納入 `.gitignore` 或清理。
 - [ ] **依最新 `prepare_transformer_dataset_all_features.py` 重建張量（如在新環境重跑時）**：已將輸出路徑修正為 `transformer_engine_all_features/`，若要在無既有 `.pt` 檔的新裝置重跑管線，直接執行即可對齊下游腳本。
@@ -98,6 +101,64 @@
 ```
 
 ---
+
+### 2026-12-04 — 修復廣東話詞典、啟用 FP32 BGE-M3 CLS 編碼並替換全庫 3,000 份 `*_audio_saliency.json`
+- **基準 Commit**：`21ed8e3`（接續前次未提交 Semantic Feature Engine v2 工作區改動與使用者詞典編輯）
+- **完成項目**：
+  - 檢查與修正 `audioProcessing/compute_semantics.py`：
+    1. 修復 `import torch` / `AutoModel` / `AutoTokenizer` 被移出 `try ... except ImportError:` 區塊的問題，恢復備援相容性。
+    2. 修正廣東話詞典衝突與漏字：移除 `RE_LIST_STRUCT` 與 `RE_FILLER` 重疊的 `然後`（改為 `仲有|跟住`），將 `RE_ACTION_LECTURE` 過寬的單字 `換` 改為 `換成|改換` 並補 `多食|少食|多飲|少飲|試吓`，`RE_SECOND_PERSON` 移除第三人稱 `其他人|其它人` 改為 `家人`，`RE_PAIN_POINT` 修正 0 命中的 `訓唔着` 為 `[瞓訓]唔[着著]` 並補 `脫髮|暗瘡|肚瀉`，`RE_FILLER` 補 `嗰個|即[係系]|咁樣`，`RE_QUESTION` 補 `點解|點樣|有冇|[係系]咪|會唔會|邊個`，`RE_CTA` 補 `讚好|話我知`，`RE_EVIDENCE_AUTH` 補 `中醫`，`RE_HOOK_STRONG` 補 `千祈|唔好|點解|點樣|有冇|[係系]咪|每日`。
+    3. 優化 `MultilingualSemanticEncoder`：`_discover_model_candidates()` 略過 `onnx/` 子目錄；CPU 模式啟用全部執行緒（`os.cpu_count() or 8`）、依字串長度升序動態 padding（`batch_size=32, max_length=96`）執行完整 FP32 CLS-pooled BGE-M3，並新增原子存檔與斷點續算短句向量快取（`bge_m3_clause_embeddings_cache.npz`）。
+    4. 新增 `update_audio_saliency_json()` 與 `sync_all_audio_saliency_records()`：原位替換 `D:\NewReels\*\*_audio_saliency.json` 的 `semantic_score`（為 `abs_semantic_density`）、重算 `engagement_score`、`per_second_scores` 與 `summary_metrics`（保留原有 ResNet-18 `acoustic_score` 與 `saliency_grad_mean`），附加 v2 逐秒欄位及 `semantic_summary_features`，並同步 `audioProcessing/dual_stream_audio_saliency_all_records.json`（搭配 `--max-videos` 安全防護避免測試時覆寫主總表）。
+  - 更新 `audioProcessing/compute_dual_stream_audio_saliency.py`：補齊 `PROJECT_ROOT` `sys.path` 引導，並支援於偵測到同目錄 `*_semantic.json` 時自動採用 `abs_semantic_density` 與 v2 語意／語篇欄位計算雙流顯著性。
+- **主要異動檔案**：
+  - `audioProcessing/compute_semantics.py`
+  - `audioProcessing/compute_dual_stream_audio_saliency.py`
+  - `audioProcessing/bge_m3_clause_embeddings_cache.npz`（新增 66,626 句 FP32 BGE-M3 CLS 向量快取，float16 儲存）
+  - `audioProcessing/semantic_corpus_centroid.npy`（1,024 維 BGE-M3 全庫語意中心）
+  - `audioProcessing/semantic_features_summary.csv`、`audioProcessing/semantic_features_audit_report.txt`、`audioProcessing/semantic_features_comparison.csv`
+  - `audioProcessing/dual_stream_audio_saliency_all_records.json`（3,000 筆紀錄與 `tier_group_statistics` 同步更新）
+  - `D:\NewReels\*\*_semantic.json` 與 `D:\NewReels\*\*_audio_saliency.json`（全庫 3,000 支影片同步更新／原位替換）
+  - `AGENTS.md`：更新進度與交接紀錄。
+- **驗證結果**：
+  - 以專案 Python 3.12 虛擬環境（`C:\Users\Anthony\Documents\GitHub\reelsAnalyzer\.venv\Reels-Analyzer\python\Scripts\python.exe`，內含 `torch 2.15.0+cpu` + `transformers 5.26.0`）執行 `py_compile` 與 3 影片快取煙霧測試通過（載入 `D:\hf_models\bge-m3 | pooling=cls | cpu`，二次執行 100% 命中快取）。
+  - 全庫 3,000 支影片（66,626 句不重複短句）FP32 BGE-M3 計算完畢（耗時 `58.5m`，exit code 0）：替換更新 `3000` 份 `*_audio_saliency.json`（缺漏 `0` 份）並同步 `dual_stream_audio_saliency_all_records.json`（`3000` 筆）。
+  - `analyze_semantic_features.py` 稽核結果（GOOD vs BAD, N=1500）：
+    - 零變異／退化欄位數：`0`
+    - 5-Fold Video-CV：Legacy 8D `AUC = 0.5958 / Acc = 56.00%` → BGE-M3 + 廣東話詞典 Semantic v2 (29D) **`AUC = 0.7039 / Acc = 64.87%`**
+    - 5-Fold Account-Group CV（未見創作者）：Legacy 8D `AUC = 0.5256 / Acc = 51.20%` → Semantic v2 (29D) **`AUC = 0.6400 / Acc = 60.47%`**
+    - BGE-M3 語意衍生特徵同帳號內顯著性提升：`std_abs_semantic_density (d=-0.3629, within_rho=-0.0666)`、`hook_to_body_novelty (d=-0.2956, within_rho=-0.0652)`、`mean_centered_coherence (within_rho=+0.0541, p=3.06e-03)`。
+  - 全庫 Schema 與數值完整性驗證通過（3,000/3,000 份 `*_semantic.json` 皆為 `bge-m3`、非有限值 `0`；3,000/3,000 份 `*_audio_saliency.json` 缺漏鍵 `0`、非有限值 `0`；20/20 抽樣與 `build_multimodal_dataset.py` 的 `(T, 5)` 張量格式完全對齊）。更新後 `dual_stream_audio_saliency_all_records.json` 指標：`mean_semantic_score (d=+0.1035)`、`mean_engagement_score (d=+0.1052)`、`std_engagement_score (d=-0.2021)`。
+- **給下一位 Agent 的交接備忘**：
+  - `audioProcessing/bge_m3_clause_embeddings_cache.npz` 已快取全部 66,626 句 FP32 計算結果（約百餘 MB）；日後微調正則詞典再重跑 `compute_semantics.py` 將直接 100% 命中快取，數秒即可完成全庫重算與 `*_audio_saliency.json` 更新。
+  - 若後續要讓多模態 Transformer 吃到更新後的 `*_audio_saliency.json`，需執行 `crossModalAnalysis/build_multimodal_dataset.py` 重建 `*_multimodal_seq.npz` 及 `crossModalTransformer/prepare_transformer_dataset_all_features.py` 重建 `.pt`。
+
+### 2026-12-04 — 分析與修正語意特徵低分辨力問題（Semantic Feature Engine v2）
+- **基準 Commit**：`21ed8e3`
+- **完成項目**：
+  - 根因定位（經全庫 3,000 支影片定量驗證）：
+    1. 單片內 Min-Max 正規化直接抹平跨影片訊號（`max_semantic_density` 退化為常數 `1.0 ± 0.0`、`std_semantic_density` 的 Cohen's `d = -0.048`；移除 Min-Max 後單項升至 `d = -0.363, p < 1e-11`）。
+    2. BGE-M3 官方 `1_Pooling/config.json` 為 CLS pooling，但 v1 誤用 mean pooling 且未做領域共同語意中心扣除，導致所有短句餘弦相似度擠在 `0.85–0.88`（同帳號內 `rho = -0.0016, p = 0.93`）。
+    3. 5% 影片因無標點導致 `clause_segments <= 3`（最低 1 句），使 `drift = 0.0`、`coherence = 1.0`。
+    4. `raw_density` 混合正負相關項自相抵，且 `min(1, sec_tokens/6)` 飽和截斷正常華語語速；同時遺漏繁中口播語篇／修辭／節奏／前 5 秒鉤子訊號，且下游 `compute_dual_stream_audio_saliency.py` 未讀取 `*_semantic.json`。
+  - 升級 `audioProcessing/compute_semantics.py` 為 v2：修正 `_detect_pooling_mode()` 讀取 `1_Pooling/config.json`（BGE 預設 CLS）、加入 `ensure_granular_clauses()` 4 秒窗切分、實作兩階段全庫中心去偏誤（`semantic_corpus_centroid.npy`）、移除單片 Min-Max、改用對數非飽和語速 + 確定性全庫 IDF 字元 2/3-gram 編碼（無 `transformers` 時），並完整加入 29 維語意／語篇／修辭／節奏／鉤子特徵。
+  - 新增 `audioProcessing/analyze_semantic_features.py`：提供全庫統計（Cohen's `d`、Welch `p`、同帳號內去均值 `within_acc_rho`）與嚴格防洩漏 5-Fold Video-CV / Account-Group CV 基準評測。
+- **主要異動檔案**：
+  - `audioProcessing/compute_semantics.py`（升級為 Semantic Feature Engine v2）
+  - `audioProcessing/analyze_semantic_features.py`（新增基準稽核腳本）
+  - `audioProcessing/semantic_features_summary.csv`（全庫 3,000 支影片 v2 摘要）
+  - `audioProcessing/semantic_corpus_centroid.npy`、`audioProcessing/semantic_features_audit_report.txt`、`audioProcessing/semantic_features_comparison.csv`（新增產物；保留 `semantic_features_summary_no_minmax.csv` 作為對照基準）
+  - `D:\NewReels\*\*_semantic.json`（全庫 3,000 支同步更新為 v2 格式）
+  - `AGENTS.md`：更新進度與交接紀錄。
+- **驗證結果**：
+  - `py_compile` 與單元測試通過（`BGE-M3 pooling=cls`、無標點 20 秒逐字稿正確切分為 5 句）。
+  - 以專案 Python 3.12 虛擬環境全量重跑 3,000 支影片（66,626 句不重複短句）並執行 `analyze_semantic_features.py`（exit code 0）：
+    - 零變異／退化欄位數：`0`
+    - 5-Fold Video-CV（GOOD vs BAD, N=1500）：Legacy 8D `AUC = 0.5958 / Acc = 56.00%` → Semantic v2 (29D) **`AUC = 0.6844 / Acc = 63.53%`**
+    - 5-Fold Account-Group CV（未見創作者）：Legacy 8D `AUC = 0.5256 / Acc = 51.20%` → Semantic v2 (29D) **`AUC = 0.6192 / Acc = 58.47%`**
+    - 代表性顯著指標（皆於同帳號內亦顯著）：`action_lecture_density (d=-0.3478, within_rho=-0.0581)`、`std_abs_semantic_density (d=-0.3442, within_rho=-0.0657)`、`silence_ratio (d=-0.3064, within_rho=-0.0539)`、`speech_rate_cv (d=-0.2581, within_rho=-0.0564)`、`hook_5s_strength_score (d=+0.2358, within_rho=+0.0527)`、`hook_5s_has_number (d=+0.1917, within_rho=+0.0774)`。
+- **給下一位 Agent 的交接備忘**：
+  - 本機專案 Python 3.12 虛擬環境未安裝 `transformers` / `pandas` / `sklearn`，因此 `analyze_semantic_features.py` 已設計為純 `numpy` + `scipy` 運作；若後續需把 v2 語意／語篇特徵送入 Transformer 訓練，下一步可更新 `compute_dual_stream_audio_saliency.py` 或直接讓 `prepare_transformer_dataset_all_features.py` 讀取 `*_semantic.json` 的逐秒欄位。
 
 ### 2026-12-04 — 修復 `ReelsDiagnosticViewer` 播放鍵秒停 Bug 並優化順向跳幀解碼
 - **基準 Commit**：`40f7c0e`（接續前次未提交工作區改動）
