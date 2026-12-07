@@ -96,7 +96,6 @@ class DiagnosticTransformerEncoderLayer(nn.Module):
 
         ff_out = self.linear2(self.dropout(F.gelu(self.linear1(src))))
         src = self.norm2(src + self.dropout2(ff_out))
-        src = self.norm2(src)
         return src, attn_weights
 
 
@@ -500,7 +499,7 @@ def main():
     for r in summary:
         print(
             f"{r['exp_tag']:<24} | {r['dims_detail']:<12} | {r['best_val_acc_pct']:>11.2f}% | "
-            f"{r['macro_f1_at_best_acc']:>8.4f} | {r['val_loss_at_best_acc']:>12.4f}"
+            f"{r['macro_f1_at_best_acc']:>8.4f} | {r['min_val_loss']:>12.4f}"
         )
     print(f"[+] 對照報告已儲存至：{report_path}")
     print("=" * 96)

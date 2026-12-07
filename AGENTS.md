@@ -50,11 +50,15 @@
 - [x] **升級 `crossModalTransformer/diagnose_reel_video.py` 多維度診斷與互動式視窗**：支援同一區段列出所有需修改特徵、全繁中可讀指標名稱（不顯示特徵代號）、綜合評分過低時觸發 B-Roll 切鏡指引，以及計算後自動開啟左影片播放／右同步特徵軌跡與時間指針的桌面互動視窗（含 `--no-gui` 選項）。
 - [x] **診斷並升級語意特徵引擎 v2（`audioProcessing/compute_semantics.py`）**：修復單片 Min-Max 抹平訊號、BGE-M3 CLS Pooling 錯配、無標點短句崩塌與單一健康領域向量擠壓問題，納入繁中＋廣東話語篇／修辭／節奏／前 5 秒鉤子特徵並產出全庫 3,000 支影片統計與 5-Fold CV 基準稽核報告（`analyze_semantic_features.py`）。
 - [x] **以完整 FP32 CLS-pooled BGE-M3 + 廣東話詞典重算並替換全庫 3,000 份 `*_audio_saliency.json`**：透過本機 `D:\hf_models\bge-m3` 完成 66,626 句不重複短句的 FP32 CLS 編碼與快取（`bge_m3_clause_embeddings_cache.npz`），原位更新 3,000 份 `*_semantic.json` 與 `*_audio_saliency.json`（保留既有 ResNet-18 `acoustic_score` 與 `saliency_grad_mean`，寫入去偏 `abs_semantic_density` 與 v2 逐秒／彙總欄位），同步更新 `dual_stream_audio_saliency_all_records.json` 與 `compute_dual_stream_audio_saliency.py`。
+- [x] **確立主要開發基地預設 Python 環境與全庫腳本完整性修復**：建立 `.python-version`（`3.12`），修復 25 支子目錄腳本缺失 `PROJECT_ROOT` `sys.path` 引導、`train_transformer_all_features.py` shebang 縮排及 `feature_pruning.py` 重複 LayerNorm／輸出欄位筆誤（全庫 64 支 `.py` 編譯與 AST 稽核全數 0 錯誤）。
+- [x] **Semantic v2 非破壞性資料集建置、3 分類／二分類對照與增強版混合 Transformer 訓練**：建立 `crossModalTransformer/semantic_v2_experiments/`（`prepare_transformer_dataset_semantic_v2.py`、`benchmark_semantic_v2.py`、`train_enhanced_transformer_v2.py`），在不改動原有 `D:\NewReels` 視音訊庫與既有模型下，完成 80/20 Holdout、5-Fold Video-CV 與 5-Fold Account-Group CV 全面對照。
+- [x] **全庫時間升冪重新編號遷移與每月增量爬蟲升級**：以 `dataProcessing/reindex_videos_ascending.py` 將 174 帳號、3,000 支影片全面改為時間升冪（`video_001` 最舊 → `video_N` 最新，同步所有媒體檔、表頭、JSON、8 份有效 CSV 與 3 份 `.pt`）；並升級 `dataCurator/` 為支援 `--month YYYY-MM`、`onlyPostsNewerThan`、`skipPinnedPosts`、`scrape_state.json` 去重記憶與升冪追加之每月增量採集引擎。
+- [x] **Semantic v2 三模態計量迴歸、Exact Shapley $R^2$ 與非線性排列貢獻度分析**：以 `crossModalAnalysis/analyze_tri_modal_semantic_v2.py` 重算 Semantic v2 Mask-Aware 視聽同步並整合四大模態共 40 個無共線性指標（最高 Centered VIF = `7.58`），完成 6 大應變數之 HC3 OLS、Pratt %／半偏 $\Delta R^2$、創作者內固定效應（FE）、Exact Shapley $R^2$ 拆解與 5-Fold OOF `HistGradientBoosting` 排列重要度分析，成果存於 `crossModalAnalysis/tri_factor_results_semantic_v2/`。
 
 ### 進行中／待辦與潛在後續任務
-- [ ] **將更新後的 `*_audio_saliency.json` 重新打包進 `*_multimodal_seq.npz` 與 Transformer `.pt`（視後續訓練需求決定）**：目前已更新全庫 3,000 份 `*_audio_saliency.json` 與 `dual_stream_audio_saliency_all_records.json`；若要讓多模態 Transformer 吃到新版 `semantic_score` 與 `engagement_score`，下一步需重跑 `crossModalAnalysis/build_multimodal_dataset.py` 與 `crossModalTransformer/prepare_transformer_dataset_all_features.py`（亦可進一步將 29D 語意／語篇特徵顯式接進時序特徵表）。
-- [ ] **將 14 維二分類模型整合進診斷工具（視後續需求決定）**：目前 `crossModalTransformer/diagnose_reel_video.py` 仍載入 33 維三分類模型（`transformer_engine_all_features/`），尚未整合最新的 14 維剪枝二分類模型（`pruned_binary_14d/`）。
-- [ ] **微幅清理項目**：`crossModalTransformer/train_transformer_all_features.py` 第 1 行 `#!/usr/bin/env python3` 前方有 4 個多餘空白（原有未異動狀態）；`crossModalTransformer/diagnostic_outputs/` 目前為未追蹤（untracked）的測試輸出目錄，視需要決定是否納入 `.gitignore` 或清理。
+- [ ] **將 Semantic v2 增強版 Transformer（或 14 維二分類模型）整合進診斷工具（視後續需求決定）**：目前 `crossModalTransformer/diagnose_reel_video.py` 仍載入舊版 33 維三分類模型（`transformer_engine_all_features/`），後續可視需求改接 `semantic_v2_experiments/best_enhanced_3class.pth` / `best_enhanced_binary.pth` 或 `pruned_binary_14d/`。
+- [ ] **將更新後的 `*_audio_saliency.json` 重新打包進 `*_multimodal_seq.npz`（視上游分析需求決定）**：Transformer 實驗已透過 `prepare_transformer_dataset_semantic_v2.py` 非破壞性對接 Semantic v2；若 `crossModalAnalysis/` 迴歸管線需同步採用新版 `*_audio_saliency.json`，屆時可執行 `crossModalAnalysis/build_multimodal_dataset.py`。
+- [ ] **微幅清理項目**：`crossModalTransformer/diagnostic_outputs/` 已於 `40f7c0e` 提交追蹤，視需要決定是否改納入 `.gitignore` 或清理。
 - [ ] **依最新 `prepare_transformer_dataset_all_features.py` 重建張量（如在新環境重跑時）**：已將輸出路徑修正為 `transformer_engine_all_features/`，若要在無既有 `.pt` 檔的新裝置重跑管線，直接執行即可對齊下游腳本。
 
 ---
@@ -62,8 +66,9 @@
 ## 3. 開發規範、執行環境與跨裝置注意事項
 
 ### Python 執行環境
-- 本專案使用 **Python 3.12**（`pyproject.toml` 與 `uv.lock` 管理相依套件）。
-- 在 Windows 環境下請使用 `py`（Python Launcher）或 `uv run python`；注意 WindowsApps 內的 `python` stub 可能無法正常執行。
+- 本專案預設且鎖定使用專案內建 `.venv`（**Python 3.12.13**，由 `pyproject.toml`、`uv.lock` 與根目錄 `.python-version` (`3.12`) 管理）。
+- **預設執行指令**：一律優先使用 `uv run --no-sync python`（或直接呼叫 `.venv\Scripts\python.exe`），已開箱備齊 `torch`、`mediapipe`、`opencv-python`、`librosa`、`statsmodels`、`funasr` 等完整相依。
+- **避免使用系統全域 `py` 或 `python`**：在主要開發機上，`py` 預設指向系統 Python 3.14.6（缺少核心 ML／音視訊套件），而 `python` 會撞到 WindowsApps 空 stub。
 
 ### 路徑規範：`config.py` 為唯一事實來源
 所有腳本必須透過 `config.py` 引用路徑，**禁止在其他 `.py` 檔案中硬編碼 `D:\...` 或手動拼接共用資料路徑**：
@@ -75,6 +80,13 @@
   - `HF_MODELS_DIR = Path(r"D:\hf_models")`
 - **共用檔案常數**：`DEFAULT_REELS_CLASS_JSON`、`MODEL_FILE_NAME`、`CANONICAL_TRIANGLES_FILE`
 - **跨裝置切換提示**：若在其他電腦的媒體磁碟代號或路徑不同，**僅需修改 `config.py` 的外部路徑常數**即可套用至全專案。
+- **外置裝置說明（`D:\`）**：`D:\NewReels`、`D:\reelsData`、`D:\hf_models` 位於使用者的隨插即用外置硬碟；平常未插上時 `Test-Path D:\...` 為 `False` 屬正常現象，**切勿因此擅自修改 `config.py` 路徑**。
+
+### 影片編號規則與每月增量更新指令
+- **時間升冪編號規範（自 2026-12-07 起）**：所有帳號影片一律依 `timestamp` **升冪排序**（`video_001` 為最早期影片，`video_N` 為最新影片）；每月增量新增之合格影片將接續 `video_{N+1:03d}` 往後遞增。
+- **每月手動增量更新指令**（先 `--dry-run` 預覽視窗與批次，確認後移除 `--dry-run` 執行）：
+  - 預覽：`uv run --no-sync python dataCurator/batch_scrape_and_curate.py --month 2026-10 --dry-run`
+  - 實跑：`uv run --no-sync python dataCurator/batch_scrape_and_curate.py --month 2026-10`（未傳 `--month` 時自動回推兩個自然月，例如 12 月 1 日預設鎖定 `10-01` 至 `10-31`）。
 
 ### 必避地雷（Pitfalls）
 1. **區分 `D:\reels` 與 `D:\reelsData`**：舊影片路徑 `D:\reels` 已全面淘汰並指向 `D:\NewReels`（`NEW_REELS_DIR` / `DEFAULT_REELS_DIR`）；而 `D:\reelsData` 為外部原始爬取 JSON 目錄（對應 `NEW_REELS_DATA_DIR`），切勿混用或誤改。
@@ -101,6 +113,87 @@
 ```
 
 ---
+
+### 2026-12-07 — Semantic v2 三模態顯著性與特徵貢獻度分析（HC3 OLS + Exact Shapley $R^2$ + 5-Fold 非線性排列重要度）
+- **基準 Commit**：`e9c345d`（接續升冪重排與每月增量爬蟲工作區）
+- **完成項目**：
+  - 查核確認既有 `crossModalAnalysis/tri_factor_results/` 仍使用 v1 音訊語意數值（`tri_modal_master_dataset.csv` 內 `aud_mean_semantic_score` 抽樣 10/10 筆與 `dual_stream_audio_saliency_all_records.json` v2 不一致），且僅含 12 個粗粒度指標。
+  - 新增 `crossModalAnalysis/analyze_tri_modal_semantic_v2.py`（非破壞性輸出至 `crossModalAnalysis/tri_factor_results_semantic_v2/`）：
+    1. 以 `transformer_multimodal_dataset_semantic_v2.pt` 重算 Semantic v2 Mask-Aware 視聽協同指標（`N=2992` 有效臉部同步）。
+    2. 整合四大模態 40 個無共線性指標（Visual=6、Facial_QC=5、Audio_Semantic_v2=26、CrossModal_Sync=3；剔除複合重複項後最大 Centered VIF = `7.58`）。
+    3. 針對 6 大應變數執行對照分析：受控 12 特徵 v1 vs v2、40 特徵全量 HC3 OLS、Pratt 方差拆解 % 與半偏 $\Delta R^2$、Within-Creator 固定效應（帳號去均值 + cluster SE）、Exact 4-Block Modality Shapley $R^2$，以及 5-Fold OOF `HistGradientBoosting` 排列重要度（10 repeats）。
+- **主要異動檔案**：
+  - `crossModalAnalysis/analyze_tri_modal_semantic_v2.py`（新增）
+  - `crossModalAnalysis/tri_factor_results_semantic_v2/`（新增 `tri_modal_semantic_v2_master_dataset.csv`、`tri_modal_semantic_v2_feature_matrix.csv`、`tri_modal_semantic_v2_modality_shapley.csv`、`tri_modal_semantic_v2_nonlinear_importance.csv`、`tri_modal_semantic_v2_report.txt`、`tri_modal_semantic_v2_summary_charts.png`）
+  - `AGENTS.md`（同步更新）
+- **驗證結果**：
+  - 全庫 66 支 `.py` 通過 `py_compile` 與 AST 稽核（`compile_err=0, shebang_err=0, syspath_err=0`）。
+  - `analyze_tri_modal_semantic_v2.py` 執行成功（exit code 0，`N=2996`）：
+    - $R^2$ 提升（v1 12F → v2 全量 40F）：`video_quality_score` `0.0539 → 0.1208`、`log_clr_permille` `0.0462 → 0.1220`、`log_srv_bps` `0.0392 → 0.0921`、`log_erv_bps` `0.0213 → 0.0707`、`log_slr_permille` `0.0246 → 0.0661`、`log_vfr` `0.0157 → 0.0375`。
+    - Exact Shapley $R^2$ 模態貢獻佔比（`video_quality_score`）：`Audio_Semantic_v2` **60.2%**、`Visual` **34.9%**、`Facial_QC` **3.2%**、`CrossModal_Sync` **1.7%**（各目標中 `Audio_Semantic_v2` 佔 48.1%–72.7%）。
+    - 非線性 5-Fold OOF（`HistGradientBoosting`）：`video_quality_score` OOF $R^2 = 0.1680$；`GOOD vs BAD` Video-CV AUC = `0.7727`（`Acc=69.03%`）、Account-Group CV AUC = `0.6244`（`Acc=58.11%`），顯示 `Facial_QC`（`qc_eyes_duchenne_dt_mean` #2、`qc_nasolabial_shear_dt_mean` #4）具明顯非線性區辨貢獻。
+- **給下一位 Agent 的交接備忘**：
+  - 原 `crossModalAnalysis/tri_factor_results/` 刻意保留為 v1 對照基準；所有 Semantic v2 計量與特徵貢獻表皆位於 `crossModalAnalysis/tri_factor_results_semantic_v2/`。
+
+### 2026-12-07 — 全庫影片時間升冪重新編號（3,000 支）與每月增量爬蟲／審查升級
+- **基準 Commit**：`e9c345d`（接續前次未提交 `semantic_v2_experiments` 工作區改動）
+- **完成項目**：
+  - **全庫時間升冪重新編號遷移（`dataProcessing/reindex_videos_ascending.py`）**：
+    - 預檢並保存完整可逆映射檔 `dataProcessing/video_reindex_mapping.json` 後，將 174 帳號（2,911 支實際更名、27,000 個檔案含 9 種後綴）由時間降冪改為**時間升冪**（`video_001` 最舊 → `video_N` 最新）。
+    - 透過前 512–1024 bytes 標頭位元組就地更新（O(1)）同步修正 6 種單片 JSON 表頭，並同步更新 `D:\reelsData\*.json`、`reelsData\*.json`、3 份總表 JSON（`reels_classification_summary.json`、`dual_stream_audio_saliency_all_records.json`、`multimodal_transformer_dataset_manifest.json`）、8 份有效下游 CSV 與 3 份 PyTorch `.pt` 資料集（保持既有訓練／驗證順序）。
+    - 確認 `videoProcessing/head_yaw_analysis/head_yaw_video_dataset.csv`（1,339 筆）為舊版剪枝前遺留快照（`0/1106` 筆 `quality_score` 吻合現行 3,000 筆資料），已排除於自動更新外（有需要可重跑 `analyze_head_yaw.py` 重建）。
+  - **升級 `dataCurator/` 每月增量採集與升冪入庫（零重複扣款設計）**：
+    - 升級 `batch_scrape_and_curate.py`、`scrape_reels_Apify.py`、`curate_reels_with_trascript.py`：改用官方 Apify 參數 `onlyPostsNewerThan` 與 `skipPinnedPosts=True`、支援 `--batch-size 20` 合併呼叫、預設視窗自動回推兩個自然月（`--month YYYY-MM`）、自動推算批次最小 `effective_onlyPostsNewerThan`、建立 `dataCurator/scrape_state.json` 記錄 `completed_windows` 與 `rejected_ids`、結合 `id / shortCode / timestamp` 三重去重，並以升冪排序接續 `video_{N+1:03d}` 同步寫入 `D:\reelsData` 與 `reelsData/`。
+- **主要異動檔案**：
+  - `dataProcessing/reindex_videos_ascending.py`（新增）、`dataProcessing/video_reindex_mapping.json`（新增映射紀錄）
+  - `dataCurator/batch_scrape_and_curate.py`、`dataCurator/scrape_reels_Apify.py`、`dataCurator/curate_reels_with_trascript.py`（升級）
+  - `D:\NewReels\*\*`（27,000 檔）、`D:\reelsData\*.json`（174 檔）、`reelsData\*.json`（174 檔）
+  - `dataProcessing/reels_classification_summary.json`、`audioProcessing/dual_stream_audio_saliency_all_records.json`、`crossModalAnalysis/multimodal_dataset/multimodal_transformer_dataset_manifest.json`、8 份下游 `.csv`、3 份 `.pt` 資料集
+  - `AGENTS.md`（同步更新）
+- **驗證結果**：
+  - `uv run --no-sync python dataProcessing/reindex_videos_ascending.py --verify-only` 通過（exit code 0）：`total_accounts=174, ascending_accounts=174, total_videos=3000, error_count=0`（3,000 支皆驗證 `record_id` 與檔案表頭 100% 吻合）。
+  - `uv run --no-sync python dataProcessing/check_video_vs_data.py` 通過（exit code 0）：`JSON 紀錄總筆數: 3000`、`實體有效影片總數: 3000`、`總差額: +0`（`discrepancy_accounts_count=0`）。
+  - `dataCurator/batch_scrape_and_curate.py --month 2026-10 --dry-run`、`scrape_reels_Apify.py --dry-run`、`curate_reels_with_trascript.py --help` 皆無誤執行（0 網路請求，正確掃描 174 帳號分為 9 batches，輸出 `onlyPostsNewerThan: "2026-10-01"`、`skipPinnedPosts: true`）。
+  - 全專案 65 支 `.py` 通過 `py_compile` 與 AST 稽核（`compile_err=0, shebang_err=0, syspath_err=0`）。
+- **給下一位 Agent 的交接備忘**：
+  - 資料庫已全面轉為時間升冪（`video_001` 最舊），未來任何新抓入庫的影片皆會自動接在 `video_N` 之後；請勿再使用舊的 `reverse=True` 降冪假設。
+  - 若要執行每月增量爬蟲，務必先以 `--dry-run` 確認目標視窗與批次再實跑，且測試切勿省略 `--dry-run` 以免消耗使用者的 Apify tokens。
+
+### 2026-12-06 — 全專案腳本完整性稽核、Semantic v2 3 分類／二分類對照與增強版混合 Transformer 提升實驗
+- **基準 Commit**：`e9c345d`
+- **完成項目**：
+  - **全專案 61 支 `.py` 腳本完整性稽核與修復**：
+    1. 修復 25 支子目錄腳本缺失 `PROJECT_ROOT` `sys.path` 引導的問題，確保皆可不依賴 `PYTHONPATH=.` 直接執行。
+    2. 修復 `crossModalTransformer/train_transformer_all_features.py` 第 1 行 shebang 前多餘 4 空白。
+    3. 修復 `crossModalTransformer/feature_pruning.py` 第 98–99 行重複 `self.norm2(src)` 與第 503 行表格 `Min Val Loss` 欄位誤印為 `val_loss_at_best_acc` 的問題。
+  - **非破壞性建置 Semantic v2 多模態資料集**（`crossModalTransformer/prepare_transformer_dataset_semantic_v2.py`）：
+    - 在唯讀模式（不改動 `D:\NewReels` 任何視音訊檔與既有 `.npz`／`.pt`）下，保留原 `transformer_multimodal_dataset_all_features.pt` 的 3,000 支影片順序，替換並擴充 `*_audio_saliency.json` 與 `*_semantic.json` 逐秒與影片級特徵，輸出 `time_series`（33D）、`time_series_41d`（41D = `V8+Q20+A13_v2`）、`global_semantic_29d`（29D）與無洩漏單片衍生跨模態統計 `global_derived_features`（143D）。
+  - **受控 Vanilla Transformer 前後對照**（`crossModalTransformer/benchmark_semantic_v2.py`，與 v1 同架構／`seed=42`／80:20 分割）：
+    - 3 分類：`v2_vanilla_33d` Val Acc `54.67%`（vs v1 33D `53.17%`），`v2_vanilla_22d` `54.00%`，`v2_vanilla_14d` `53.67%`。
+    - 二分類（GOOD vs BAD）：`v2_vanilla_binary_33d` AUC `0.7953`（vs v1 14D `0.7683`），`v2_vanilla_binary_41d` Acc `73.00%`（峰值 `75.00%`）、AUC `0.7923`。
+  - **設計並驗證 `EnhancedReelsTransformer`（不改動原有資料庫下提升準確率）**（`crossModalTransformer/train_enhanced_transformer_v2.py`）：
+    - 結合顯式 `face_valid_mask` 通道、模態門控投影、多尺度 Conv1d Stem（`k=3,5`）於降採樣前提取 1-Hz Hook-5s / Tail-5s、Stride-2 時序降採樣、Pre-LN Transformer、注意力統計池化（Mean + Std）、正則化雙分支全域語境門控融合、訓練期序列表徵增強（Span Masking + Channel Dropout + Jitter）、Multi-Task 輔助監督（3 分類 Ordinal BCE 推論機率融合 + `quality_score` SmoothL1）與 EMA。
+- **主要異動檔案**：
+  - `crossModalTransformer/prepare_transformer_dataset_semantic_v2.py`（新增）
+  - `crossModalTransformer/benchmark_semantic_v2.py`（新增）
+  - `crossModalTransformer/train_enhanced_transformer_v2.py`（新增）
+  - `crossModalTransformer/semantic_v2_experiments/`（新增資料集、最佳模型權重、`vanilla_v2_comparison.json`、`semantic_v2_benchmark_report.json`、`semantic_v2_comparison.png`）
+  - `crossModalTransformer/train_transformer_all_features.py`、`crossModalTransformer/feature_pruning.py` 及跨模組 25 支 `.py` 腳本（修復完整性問題）
+  - `.python-version`（新增 `3.12`）與 `AGENTS.md`（同步更新）
+- **驗證結果**：
+  - 全專案 64 支 `.py` 檔通過 `py_compile` 與 AST 稽核（編譯錯誤 `0`、shebang 錯誤 `0`、缺失 `sys.path` `0`）；確認 `D:\NewReels` 既有 `.npz`／`.json` 與舊版 `.pth` 檔未被覆寫。
+  - **80/20 Holdout（`seed=42`）**：
+    - 3 分類：`E3_hybrid_41d_sem29` 達 `Val Acc=54.33%`, `Macro-F1=0.4764`（vs v1 14D `53.83% / 0.4710`）；`E6_hybrid_41d_full_global` 達 `Macro-F1=0.4919`。
+    - 二分類：`E3_hybrid_41d_sem29` 達 `Acc=74.33%`, `AUC=0.8141`, `F1=0.7200`；`E6_hybrid_41d_full_global` 達 `Acc=73.67%`, `AUC=0.8225`（3-Seed 集成達 `AUC=0.8250`，較 v1 14D `0.7683` 提升 `+0.0567`）。
+  - **5-Fold Stratified Video-CV**：
+    - 3 分類：v1 14D `53.67% (F1=0.4434)` → v2 14D `54.97% (F1=0.4760)` → **Enhanced `E3` `55.40% (F1=0.5058)`**（Acc `+1.73%`、Macro-F1 `+0.0624`）。
+    - 二分類：v1 14D `70.47% (AUC=0.7714)` → v2 14D `71.13% (AUC=0.7710)` → **Enhanced `E6` `75.53% (AUC=0.8085, F1=0.7573)`**（Acc `+5.06%`、AUC `+0.0371`）。
+  - **5-Fold Account-Group CV（未見創作者）**：
+    - 3 分類：v1 14D `50.20% (F1=0.2941)` → v2 14D `50.24% (F1=0.2939)` → **Enhanced `E3` `50.54% (F1=0.3249)`**。
+    - 二分類：v1 14D `57.80% (AUC=0.6625)` → v2 14D `59.27% (AUC=0.6565)` → **Enhanced `E6` `61.27% (AUC=0.6719, F1=0.6157)`**（Acc `+3.47%`）。
+- **給下一位 Agent 的交接備忘**：
+  - 所有 Python 指令一律透過 `uv run --no-sync python`（`.venv` Python 3.12.13）執行，切勿使用全域 `py`（3.14.6）。
+  - Semantic v2 Transformer 最佳權重與標準化參數位於 `crossModalTransformer/semantic_v2_experiments/best_enhanced_3class.pth`（`E3_hybrid_41d_sem29`）與 `best_enhanced_binary.pth`（`E6_hybrid_41d_full_global`）；若後續需讓 `diagnose_reel_video.py` 採用新版模型，需將診斷抽特徵函式對齊 `EnhancedReelsTransformer` 與 Semantic v2 欄位。
 
 ### 2026-12-04 — 修復廣東話詞典、啟用 FP32 BGE-M3 CLS 編碼並替換全庫 3,000 份 `*_audio_saliency.json`
 - **基準 Commit**：`21ed8e3`（接續前次未提交 Semantic Feature Engine v2 工作區改動與使用者詞典編輯）

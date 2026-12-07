@@ -4,6 +4,13 @@ import json
 import time
 import argparse
 import numpy as np
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from config import NEW_REELS_DIR, DEFAULT_REELS_CLASS_JSON, VIDEO_PROC_DIR
 
 VIDEO_SUMMARY_JSON = str(DEFAULT_REELS_CLASS_JSON)

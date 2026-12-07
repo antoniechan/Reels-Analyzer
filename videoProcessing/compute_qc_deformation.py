@@ -3,6 +3,13 @@ import glob
 import json
 import os
 import numpy as np
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from config import NEW_REELS_DIR, CANONICAL_TRIANGLES_FILE as CONFIG_CANONICAL_TRIANGLES_FILE
 
 DEFAULT_DIR = NEW_REELS_DIR

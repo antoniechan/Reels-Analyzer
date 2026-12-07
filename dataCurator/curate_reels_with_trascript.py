@@ -6,9 +6,9 @@ Batch Reels Dataset Curator & Ingestion Engine
 --------------------------------------------------------------------------------------------
 功能：
 1. 遍歷指定目錄下的所有帳號 .json 檔案。
-2. 按照每筆 data 的 "timestamp" 欄位降序排序（最新排在最前面）。
-3. 支援 CUTOFF_DATE 門檻過濾，自動剔除晚於指定日期的樣本。
-4. 【動態帳號比對】：嚴格檢查 ownerUsername 是否與當前 JSON 檔名完全一致，不符者直接刪除。
+2. 按照每筆 data 的 "timestamp" 欄位**升冪排序**（由舊到新，新片接續既有最大編號往後遞增）。
+3. 支援 START_DATE 與 CUTOFF_DATE 日期視窗過濾，並透過 id / shortCode / timestamp 三重去重。
+4. 【動態帳號比對】：嚴格檢查 ownerUsername 是否與當前 JSON 檔名完全一致，不符者直接排除。
 5. 【真人出鏡視覺快篩】：在轉錄前透過 OpenCV 與 MediaPipe 抽樣畫面，畫面全無人臉直接排除。
 6. 【無聲軌音訊快篩】：檢查元數據 should_mute_audio 及物理檔案是否含音訊軌，無聲直接淘汰。
 7. 本地 SenseVoice-Small 轉錄逐字稿（整段乾淨繁中文字）。
@@ -18,6 +18,8 @@ Batch Reels Dataset Curator & Ingestion Engine
     等比例縮放並置中補黑邊（保持人臉長寬比不變形）。
 """
 
+import argparse
+import os
 import sys
 import re
 import json
@@ -37,7 +39,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from config import ROOT_DIR, NEW_REELS_DIR, NEW_REELS_DATA_DIR, MODEL_FILE_NAME, DATA_CURATOR_DIR
+from config import ROOT_DIR, NEW_REELS_DIR, NEW_REELS_DATA_DIR, REELS_DATA_DIR, MODEL_FILE_NAME, DATA_CURATOR_DIR
 from dataProcessing.sensevoice_engine import transcribe_chinese_with_sensevoice
 
 # 載入專案環境設定與 .env
@@ -53,14 +55,16 @@ EVALUATOR_ENDPOINT = "https://reelsanalyzercuratorservice.netlify.app/.netlify/f
 # 預設儲存根目錄
 OUTPUT_REELS_DIR = NEW_REELS_DIR
 OUTPUT_REELS_DATA_DIR = NEW_REELS_DATA_DIR
+LOCAL_REELS_DATA_DIR = REELS_DATA_DIR
 OUTPUT_REELS_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_REELS_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------------------
 # 參數與門檻設定
 # ---------------------------------------------------------------------------
-# 日期篩選門檻 (晚於此日期的資料將在排序後直接刪除，設為 None 則不限制)
-CUTOFF_DATE = "2026-10-01"
+# 日期篩選視窗 (預設僅作為備援；建議由 CLI --start-date / --end-date 傳入)
+START_DATE = None
+CUTOFF_DATE = "2026-10-31"
 
 # 影片標準化規格
 TARGET_WIDTH = 720
@@ -313,7 +317,7 @@ def ensure_video_aligned(video_path: Path) -> bool:
 # ---------------------------------------------------------------------------
 # 3. 單一帳號批次處理主迴圈
 # ---------------------------------------------------------------------------
-def process_account_json(json_path: Path):
+def process_account_json(json_path: Path, start_date: str | None = START_DATE, cutoff_date: str | None = CUTOFF_DATE):
     # 以當前 JSON 檔案名稱作為唯一標準帳號 ID
     account_id = json_path.stem.replace(".json", "").strip()
     print("\n" + "=" * 80)
@@ -337,12 +341,18 @@ def process_account_json(json_path: Path):
         print("[-] JSON 格式不符合預期（必須為包含多條 Reels 的 List 陣列）。")
         return
 
-    # 1. 按照 "timestamp" 降序排序，最新排在最前面
-    raw_items.sort(key=lambda x: str(x.get("timestamp", "")), reverse=True)
+    # 1. 按照 "timestamp" 升冪排序（由舊到新），新加入的影片接續最大編號往後遞增
+    raw_items.sort(
+        key=lambda x: (str(x.get("timestamp", "")), str(x.get("id", "")), str(x.get("shortCode", ""))),
+        reverse=False,
+    )
 
-    # 2. 檢查日期門檻：若 timestamp 比 CUTOFF_DATE 更晚，則剔除
-    if CUTOFF_DATE:
-        threshold = CUTOFF_DATE if "T" in CUTOFF_DATE else f"{CUTOFF_DATE}T23:59:59.999Z"
+    # 2. 檢查日期視窗：剔除早於 start_date 或晚於 cutoff_date 的樣本
+    if start_date:
+        start_th = start_date if "T" in start_date else f"{start_date}T00:00:00.000Z"
+        raw_items = [item for item in raw_items if str(item.get("timestamp", "")) >= start_th]
+    if cutoff_date:
+        threshold = cutoff_date if "T" in cutoff_date else f"{cutoff_date}T23:59:59.999Z"
         original_count = len(raw_items)
         raw_items = [
             item for item in raw_items
@@ -350,13 +360,13 @@ def process_account_json(json_path: Path):
         ]
         filtered_out = original_count - len(raw_items)
         if filtered_out > 0:
-            print(f"[*] 依據日期門檻 [{CUTOFF_DATE}]，已剔除更晚發布的 {filtered_out} 條樣本。")
+            print(f"[*] 依據日期門檻 [{cutoff_date}]，已剔除更晚發布的 {filtered_out} 條樣本。")
 
     # 3. 檢查 ownerUsername：必須完全與當前 JSON 檔名 (account_id) 一致，不符者刪除
     before_user_filter = len(raw_items)
     raw_items = [
         item for item in raw_items
-        if str(item.get("ownerUsername", "")).strip() == account_id
+        if str(item.get("ownerUsername", "")).strip().lower() == account_id.lower()
     ]
     filtered_user_count = before_user_filter - len(raw_items)
     if filtered_user_count > 0:
@@ -368,15 +378,21 @@ def process_account_json(json_path: Path):
     account_dest_dir.mkdir(parents=True, exist_ok=True)
 
     curated_records_path = OUTPUT_REELS_DATA_DIR / f"{account_id}.json"
+    local_records_path = LOCAL_REELS_DATA_DIR / f"{account_id}.json"
     curated_records = []
     processed_timestamps = set()
+    processed_ids = set()
+    processed_shortcodes = set()
     next_video_idx = 1
 
-    if curated_records_path.exists():
+    load_src = curated_records_path if curated_records_path.exists() else local_records_path
+    if load_src.exists():
         try:
-            with open(curated_records_path, "r", encoding="utf-8") as f:
+            with open(load_src, "r", encoding="utf-8") as f:
                 curated_records = json.load(f, strict=False)
-            processed_timestamps = {r.get("timestamp") for r in curated_records if r.get("timestamp")}
+            processed_timestamps = {str(r.get("timestamp")) for r in curated_records if r.get("timestamp")}
+            processed_ids = {str(r.get("id")) for r in curated_records if r.get("id")}
+            processed_shortcodes = {str(r.get("shortCode")) for r in curated_records if r.get("shortCode")}
 
             for r in curated_records:
                 vid = r.get("video_id", "")
@@ -385,7 +401,7 @@ def process_account_json(json_path: Path):
                     idx_val = int(m.group(1))
                     if idx_val >= next_video_idx:
                         next_video_idx = idx_val + 1
-            print(f"[*] 載入現有紀錄: 已有 {len(processed_timestamps)} 條合格記錄，下一支編號: video_{next_video_idx:03d}")
+            print(f"[*] 載入現有紀錄: 已有 {len(curated_records)} 條合格記錄，下一支編號: video_{next_video_idx:03d}")
         except Exception:
             pass
 
@@ -393,9 +409,11 @@ def process_account_json(json_path: Path):
     rejected_count = 0
 
     for item_idx, item in enumerate(raw_items, 1):
-        item_ts = item.get("timestamp", "")
+        item_ts = str(item.get("timestamp") or "")
+        item_id = str(item.get("id") or "")
+        item_sc = str(item.get("shortCode") or "")
 
-        if item_ts and item_ts in processed_timestamps:
+        if (item_ts and item_ts in processed_timestamps) or (item_id and item_id in processed_ids) or (item_sc and item_sc in processed_shortcodes):
             continue
 
         caption = item.get("caption", "") or ""
@@ -521,8 +539,19 @@ def process_account_json(json_path: Path):
             passed_count += 1
             next_video_idx += 1
 
-            with open(curated_records_path, "w", encoding="utf-8") as f:
-                json.dump(curated_records, f, ensure_ascii=False, indent=2)
+            if item_ts:
+                processed_timestamps.add(item_ts)
+            if item_id:
+                processed_ids.add(item_id)
+            if item_sc:
+                processed_shortcodes.add(item_sc)
+
+            for save_p in (curated_records_path, local_records_path):
+                save_p.parent.mkdir(parents=True, exist_ok=True)
+                tmp_p = save_p.with_name(f"{save_p.name}.__tmp__")
+                with open(tmp_p, "w", encoding="utf-8") as f:
+                    json.dump(curated_records, f, ensure_ascii=False, indent=2)
+                os.replace(tmp_p, save_p)
 
         else:
             print(f"   [✗ 排除淘汰] 理由: {reasoning} (不佔用編號)")
@@ -541,22 +570,22 @@ def process_account_json(json_path: Path):
 # 4. 主程序
 # ---------------------------------------------------------------------------
 def main():
+    parser = argparse.ArgumentParser(description="批次升冪審查與入庫引擎 (含尺寸對齊、出鏡檢測、三重去重)")
+    parser.add_argument("--raw-dir", type=str, default=str(DATA_CURATOR_DIR / "raw_data"), help="原始 JSON 目錄")
+    parser.add_argument("--start-date", type=str, default=START_DATE, help="起始日期 (YYYY-MM-DD)")
+    parser.add_argument("--end-date", type=str, default=CUTOFF_DATE, help="截止日期 (YYYY-MM-DD)")
+    args = parser.parse_args()
+
     print("=" * 80)
-    print("【Reels 批次自動篩選與入庫引擎 (含尺寸對齊、出鏡檢測與無聲音過濾)】")
+    print("【Reels 批次自動篩選與升冪入庫引擎 (含尺寸對齊、出鏡檢測與無聲音過濾)】")
     print("=" * 80)
 
-    # if len(sys.argv) > 1:
-    #     target_folder_str = sys.argv[1].strip('"').strip("'")
-    # else:
-    #     target_folder_str = input("👉 請輸入裝有多個帳號 .json 的資料夾路徑: ").strip('"').strip("'")
-
-    target_folder_str = DATA_CURATOR_DIR / "raw_data"
-    target_folder = Path(target_folder_str)
+    target_folder = Path(args.raw_dir)
     if not target_folder.exists() or not target_folder.is_dir():
         print(f"[-] 找不到指定目錄: {target_folder}")
         return
 
-    json_files = list(target_folder.glob("*.json"))
+    json_files = sorted(target_folder.glob("*.json"))
     if not json_files:
         print(f"[-] 在 {target_folder} 下找不到任何 .json 檔案。")
         return
@@ -566,7 +595,7 @@ def main():
         print(f"    - {f.name}")
 
     for jf in json_files:
-        process_account_json(jf)
+        process_account_json(jf, start_date=args.start_date, cutoff_date=args.end_date)
 
     print("\n" + "=" * 80)
     print(f"🎉 全部帳號已批次審查完畢！合格素材已存放於: {OUTPUT_REELS_DIR}")

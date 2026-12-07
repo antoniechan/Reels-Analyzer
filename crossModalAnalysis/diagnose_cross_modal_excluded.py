@@ -20,6 +20,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import sys
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from config import (
     AUDIO_PROC_DIR,
     DEFAULT_REELS_CLASS_JSON,

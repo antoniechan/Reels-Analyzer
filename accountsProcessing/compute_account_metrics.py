@@ -1,6 +1,13 @@
 import os
 import json
 import numpy as np
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from config import ACCOUNT_PROC_DIR, REELS_DATA_DIR, ACCOUNT_DATA_DIR
 
 # 路徑設定（同時相容 account_followers.json 與 accounts_followers.json）
