@@ -1,0 +1,161 @@
+{
+  "legacy_v1_baselines": {
+    "three_class": [
+      {
+        "exp_tag": "full_33d",
+        "num_dims": 33,
+        "dims_detail": "V8+Q20+A5",
+        "best_val_acc_pct": 53.17,
+        "macro_f1_at_best_acc": 0.4432,
+        "val_loss_at_best_acc": 1.0766,
+        "min_val_loss": 0.9904
+      },
+      {
+        "exp_tag": "prune_bottom8_top25d",
+        "num_dims": 25,
+        "dims_detail": "V8+Q12+A5",
+        "best_val_acc_pct": 51.67,
+        "macro_f1_at_best_acc": 0.4193,
+        "val_loss_at_best_acc": 1.0087,
+        "min_val_loss": 0.9879
+      },
+      {
+        "exp_tag": "prune_bottom15_top18d",
+        "num_dims": 18,
+        "dims_detail": "V8+Q5+A5",
+        "best_val_acc_pct": 52.5,
+        "macro_f1_at_best_acc": 0.4488,
+        "val_loss_at_best_acc": 1.0106,
+        "min_val_loss": 0.9937
+      },
+      {
+        "exp_tag": "prune_bottom19_top14d",
+        "num_dims": 14,
+        "dims_detail": "V7+Q2+A5",
+        "best_val_acc_pct": 53.83,
+        "macro_f1_at_best_acc": 0.471,
+        "val_loss_at_best_acc": 1.027,
+        "min_val_loss": 0.9782
+      }
+    ],
+    "binary": [
+      {
+        "exp_tag": "v1_pruned_binary_14d",
+        "best_epoch": 16,
+        "val_loss": 0.7117,
+        "val_acc_pct": 72.67,
+        "val_auc": 0.7683,
+        "val_f1": 0.7248,
+        "val_precision": 0.7152,
+        "val_recall": 0.7347
+      }
+    ],
+    "three_class_engine_best": {
+      "epoch": 13,
+      "val_acc_pct": 53.33,
+      "val_loss": 1.1048,
+      "min_val_loss": 0.9912
+    }
+  },
+  "semantic_v2_three_class": [
+    {
+      "exp_tag": "v2_vanilla_33d",
+      "num_dims": 33,
+      "dims_detail": "V8+Q20+A5",
+      "best_val_acc_pct": 54.67,
+      "macro_f1_at_best_acc": 0.4089,
+      "best_macro_f1": 0.4531,
+      "val_loss_at_best_acc": 0.9877,
+      "min_val_loss": 0.98
+    },
+    {
+      "exp_tag": "v2_vanilla_14d",
+      "num_dims": 14,
+      "dims_detail": "V7+Q2+A5",
+      "best_val_acc_pct": 53.67,
+      "macro_f1_at_best_acc": 0.4172,
+      "best_macro_f1": 0.4701,
+      "val_loss_at_best_acc": 1.0519,
+      "min_val_loss": 0.9906
+    },
+    {
+      "exp_tag": "v2_vanilla_41d",
+      "num_dims": 41,
+      "dims_detail": "V8+Q20+A13",
+      "best_val_acc_pct": 52.5,
+      "macro_f1_at_best_acc": 0.3423,
+      "best_macro_f1": 0.4446,
+      "val_loss_at_best_acc": 0.9903,
+      "min_val_loss": 0.9903
+    },
+    {
+      "exp_tag": "v2_vanilla_22d",
+      "num_dims": 22,
+      "dims_detail": "V7+Q2+A13",
+      "best_val_acc_pct": 54.0,
+      "macro_f1_at_best_acc": 0.3616,
+      "best_macro_f1": 0.4573,
+      "val_loss_at_best_acc": 0.996,
+      "min_val_loss": 0.9853
+    }
+  ],
+  "semantic_v2_binary": [
+    {
+      "exp_tag": "v2_vanilla_binary_14d",
+      "num_dims": 14,
+      "dims_detail": "V7+Q2+A5",
+      "best_epoch": 9,
+      "val_acc_pct": 68.33,
+      "val_auc": 0.7763,
+      "val_f1": 0.723,
+      "val_precision": 0.6327,
+      "val_recall": 0.8435,
+      "val_loss": 0.6239,
+      "best_val_acc_pct_any_epoch": 70.33,
+      "min_val_loss": 0.6137
+    },
+    {
+      "exp_tag": "v2_vanilla_binary_33d",
+      "num_dims": 33,
+      "dims_detail": "V8+Q20+A5",
+      "best_epoch": 21,
+      "val_acc_pct": 71.67,
+      "val_auc": 0.7953,
+      "val_f1": 0.6975,
+      "val_precision": 0.7313,
+      "val_recall": 0.6667,
+      "val_loss": 0.759,
+      "best_val_acc_pct_any_epoch": 72.0,
+      "min_val_loss": 0.6016
+    },
+    {
+      "exp_tag": "v2_vanilla_binary_22d",
+      "num_dims": 22,
+      "dims_detail": "V7+Q2+A13",
+      "best_epoch": 16,
+      "val_acc_pct": 68.0,
+      "val_auc": 0.7674,
+      "val_f1": 0.6735,
+      "val_precision": 0.6735,
+      "val_recall": 0.6735,
+      "val_loss": 0.6777,
+      "best_val_acc_pct_any_epoch": 71.0,
+      "min_val_loss": 0.6157
+    },
+    {
+      "exp_tag": "v2_vanilla_binary_41d",
+      "num_dims": 41,
+      "dims_detail": "V8+Q20+A13",
+      "best_epoch": 23,
+      "val_acc_pct": 73.0,
+      "val_auc": 0.7923,
+      "val_f1": 0.6873,
+      "val_precision": 0.7946,
+      "val_recall": 0.6054,
+      "val_loss": 0.8633,
+      "best_val_acc_pct_any_epoch": 75.0,
+      "min_val_loss": 0.6001
+    }
+  ],
+  "elapsed_sec": 259.32
+}
