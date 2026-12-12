@@ -54,6 +54,8 @@
 - [x] **Semantic v2 非破壞性資料集建置、3 分類／二分類對照與增強版混合 Transformer 訓練**：建立 `crossModalTransformer/semantic_v2_experiments/`（`prepare_transformer_dataset_semantic_v2.py`、`benchmark_semantic_v2.py`、`train_enhanced_transformer_v2.py`），在不改動原有 `D:\NewReels` 視音訊庫與既有模型下，完成 80/20 Holdout、5-Fold Video-CV 與 5-Fold Account-Group CV 全面對照。
 - [x] **全庫時間升冪重新編號遷移與每月增量爬蟲升級**：以 `dataProcessing/reindex_videos_ascending.py` 將 174 帳號、3,000 支影片全面改為時間升冪（`video_001` 最舊 → `video_N` 最新，同步所有媒體檔、表頭、JSON、8 份有效 CSV 與 3 份 `.pt`）；並升級 `dataCurator/` 為支援 `--month YYYY-MM`、`onlyPostsNewerThan`、`skipPinnedPosts`、`scrape_state.json` 去重記憶與升冪追加之每月增量採集引擎。
 - [x] **Semantic v2 三模態計量迴歸、Exact Shapley $R^2$ 與非線性排列貢獻度分析**：以 `crossModalAnalysis/analyze_tri_modal_semantic_v2.py` 重算 Semantic v2 Mask-Aware 視聽同步並整合四大模態共 40 個無共線性指標（最高 Centered VIF = `7.58`），完成 6 大應變數之 HC3 OLS、Pratt %／半偏 $\Delta R^2$、創作者內固定效應（FE）、Exact Shapley $R^2$ 拆解與 5-Fold OOF `HistGradientBoosting` 排列重要度分析，成果存於 `crossModalAnalysis/tri_factor_results_semantic_v2/`。
+- [x] **新增 Concat AI 剪輯指引 JSON 匯出與轉換引擎（`crossModalTransformer/concat_edit_guide.py`）**：將 `diagnose_reel_video.py` 的 Transformer 分級、GOOD-tier Z-score 診斷與 DP B-Roll 切鏡排程轉譯為對齊本地 `concat` 剪輯軟體 MCP 工具與套件參數上限的 `*_concat_guide.json`（`schema_version: "reels-concat-guide/1.0"`），支援全片視音訊問題自動升格去重、安全參數映射、時序行動與 A-Roll 保留亮點，並整合至 `diagnose_reel_video.py` 預設輸出流程。
+- [x] **建置 Google Colab 版影片診斷與互動式儀表板（`crossModalTransformer/diagnose_reels_colab.ipynb` & `colab_viewer.py`）**：產生輕量 GOOD-tier 基準快取 `good_tier_baseline.json`（750 支 GOOD 影片、47,625 幀），將 `diagnose_reel_video.py` 核心推論拆為可重複呼叫之 `diagnose_video()` API 並加入 Linux Noto CJK 字型設定，同時以零 CDN HTML5 `<video>` + Canvas 雙欄儀表板（`colab_viewer.py`）替代桌面 Tkinter，讓 Colab 用戶可上傳／掛載／連結自訂影片並進行同步點擊跳轉與完整報告 `.zip` 下載。
 
 ### 進行中／待辦與潛在後續任務
 - [ ] **將 Semantic v2 增強版 Transformer（或 14 維二分類模型）整合進診斷工具（視後續需求決定）**：目前 `crossModalTransformer/diagnose_reel_video.py` 仍載入舊版 33 維三分類模型（`transformer_engine_all_features/`），後續可視需求改接 `semantic_v2_experiments/best_enhanced_3class.pth` / `best_enhanced_binary.pth` 或 `pruned_binary_14d/`。
@@ -113,6 +115,53 @@
 ```
 
 ---
+
+### 2026-12-12 — 建置 Google Colab 版 `diagnose_reels` 互動式診斷工具與瀏覽器儀表板
+- **基準 Commit**：`da61286`（接續工作區既有 `concat_edit_guide.py` 與 `diagnose_reel_video.py` 改動）
+- **完成項目**：
+  - 產生輕量級 GOOD-tier 基準快取 `crossModalTransformer/transformer_engine_all_features/good_tier_baseline.json`（自 `transformer_multimodal_dataset_all_features.pt` 萃取 `750` 支 GOOD 影片、`47,625` 幀，將載入體積由 27.7 MB 縮減為 ~2 KB 且數值完全一致）。
+  - 重構並強化 `crossModalTransformer/diagnose_reel_video.py`（100% 向下相容既有 CLI）：
+    1. 新增 `GOOD_BASELINE_PATH` 與 `load_good_tier_baseline()` 優先讀取 `good_tier_baseline.json` 並保留 `.pt` 與 `norm` 回退。
+    2. 新增 `configure_cjk_matplotlib_font()` 自動掃描註冊 Linux/Colab Noto CJK 字型，避免靜態診斷圖出現中文方框。
+    3. 將完整診斷管線抽出為 `diagnose_video(...) -> dict` 公開函式，於缺失檔案時拋出乾淨 `FileNotFoundError`，並維持 `main()` 原有 CLI 參數與輸出行為。
+  - 新增瀏覽器／Colab 原生互動式診斷儀表板模組 `crossModalTransformer/colab_viewer.py`：
+    - 實作 `prepare_web_preview_mp4()`（經 `ffmpeg` 轉碼 `yuv420p` + `+faststart` 緊湊預覽，失敗時小檔 MP4 直接回退）、`build_interactive_html()` 與 `render_colab_dashboard()`。
+    - 零外部 CDN 依賴，提供深色雙欄介面：左側內嵌 HTML5 `<video>` 播放器、播放控制列、即時狀態徽章與逐秒多維度修改建議；右側 5 大互動分頁（總覽圖表、視覺光影 8 項、臉部微表情 5 區、聲學與語意 5 項、診斷處方清單），支援 Canvas 點擊跳轉、黃色時間指針同步與處方卡片一鍵跳轉。
+  - 新增 `crossModalTransformer/diagnose_reels_colab.ipynb`（7 個結構化 Cell）：支援 GitHub（含 Colab Secret `GITHUB_TOKEN` 選項）／Google Drive／本機載入、上傳／Drive／URL 影片輸入、Colab `#@param` 滑桿調整門檻、靜態圖與互動式儀表板內嵌顯示、pandas 結構化診斷與 Concat 指引表格，以及 `.zip` 完整報告下載。
+- **主要異動檔案**：
+  - `crossModalTransformer/transformer_engine_all_features/good_tier_baseline.json`（新增）
+  - `crossModalTransformer/diagnose_reel_video.py`（重構抽出 `diagnose_video`、新增 `configure_cjk_matplotlib_font` 與 JSON baseline 優先讀取）
+  - `crossModalTransformer/colab_viewer.py`（新增）
+  - `crossModalTransformer/diagnose_reels_colab.ipynb`（新增）
+  - `AGENTS.md`（同步更新）
+- **驗證結果**：
+  - `uv run --no-sync python -m py_compile crossModalTransformer/diagnose_reel_video.py crossModalTransformer/colab_viewer.py crossModalTransformer/concat_edit_guide.py` 通過（exit code 0）。
+  - `load_good_tier_baseline()` 數值一致性檢查通過：`good_tier_baseline.json` 與 `transformer_multimodal_dataset_all_features.pt` 之均值與標準差 `np.allclose(..., atol=1e-6)` 皆為 `True`。
+  - `crossModalTransformer/diagnose_reels_colab.ipynb` 結構與 AST 檢查通過：`nbformat=4`、共 `7` 個 cell，所有程式碼 cell 皆通過 `ast.parse`。
+  - 端到端 API 與互動式 HTML 驗證（`D:\NewReels\aranthnh\video_001.mp4` → `<scratch>\colab_e2e_test`）通過：成功產出 `video_001_diagnostic.json`、`video_001_diagnostic.png`、`video_001_concat_guide.json` 與 `video_001_interactive_report.html`（`841,674` bytes，含 `<video`、`data:video/mp4;base64,`、5 大分頁與完整可解析 JSON，`NEUTRAL (Middle 50%)`、`T=18`、`segments=5`）。
+  - CLI 向下相容性檢查（`uv run --no-sync python crossModalTransformer/diagnose_reel_video.py "D:\NewReels\aranthnh\video_001.mp4" --no-gui --out-dir <scratch>\cli_test`）通過（exit code 0），且產出之 `video_001_diagnostic.json` 與 API 結果完全一致。
+- **給下一位 Agent 的交接備忘**：
+  - 若使用者要在 Google Colab 直接以 `source_mode = "github"` 開啟執行，記得須先將新增／修改的檔案（含 `concat_edit_guide.py`、`colab_viewer.py`、`good_tier_baseline.json`、`diagnose_reels_colab.ipynb` 與更新後的 `diagnose_reel_video.py`）commit 並 push 至 GitHub `main` 分支；推送前若先將資料夾上傳 Google Drive，則可在 Notebook Cell 1 選擇 `google_drive` 模式直接執行。
+
+### 2026-12-11 — 新增 Concat AI 剪輯指引定製 JSON 匯出（對齊本地 `concat` MCP 工具鏈）
+- **基準 Commit**：`da61286`
+- **完成項目**：
+  - 新增 `crossModalTransformer/concat_edit_guide.py`（獨立 CLI 轉換器 + `diagnose_reel_video.py` 共用匯出模組），依本地 `concat` MCP 實測目錄（`effects_list` 與工具 schema）產出 `reels-concat-guide/1.0` 格式之 `*_concat_guide.json`：
+    1. 納入 `source_video`（`fps`、`width`、`height`、`aspect_ratio`、`exact_duration_sec`、`face_valid_ratio`）、`transformer_summary`、`ai_editing_policy`（含 `concat_conventions` 與已驗證套件上下限：如 `concat.adjust.temperature` 基準 6500K 越低越暖、`keyframe_set.at` 為 `0..1` 片段相對比例、`effect_layer_add` 後需接 `clip_update`）。
+    2. 全片性視覺／音訊瑕疵自動升格與去重：當視覺（`0..7`）或音訊（`28, 32`）瑕疵影響時長 `>= 70%` 或已列於 `global_issues`，自動升格至 `global_adjustments`（映射為保守 `concat.adjust`、`concat.vibrance`、`concat.loudness`、`concat.enhance-voice` 參數）並自局部段落去重，避免洗版重複建議。
+    3. 統一依時間順序產出 `timeline_actions`（含 `hook_reinforcement`、`broll_cutaway`、`cognitive_load_callout`、`audio_emphasis`、`local_color_grade`、`visual_rhythm_punch_in`），提供 `primary_edit` 與 `fallback_edit` 的 `concat` 工具參數模板，以及 `keep_aroll_anchors`／`top_peak_moments` 與 `second_level_telemetry`。
+    4. 相容新版與舊版 `*_diagnostic.json`（缺 `diagnostic_segments` 時自動由 `broll_schedule` 合成動作區段）。
+  - 整合至 `crossModalTransformer/diagnose_reel_video.py`：預設同步寫出 `<out-dir>/<stem>_concat_guide.json`，並新增 `--concat-out` 與 `--no-concat-guide` 參數。
+- **主要異動檔案**：
+  - `crossModalTransformer/concat_edit_guide.py`（新增）
+  - `crossModalTransformer/diagnose_reel_video.py`（整合 `build_concat_edit_guide` 與 CLI 參數）
+  - `AGENTS.md`（同步更新）
+- **驗證結果**：
+  - `uv run --no-sync python -m py_compile crossModalTransformer/concat_edit_guide.py crossModalTransformer/diagnose_reel_video.py` 通過（exit code 0）。
+  - 既有診斷報告離線轉換測試通過（新版 `video_001_diagnostic.json` → `actions=13, anchors=7`，舊版 `video_004_diagnostic.json` → `actions=5, anchors=5`，舊版 `video_007_diagnostic.json` → `actions=2, anchors=3`），全數通過 `reels-concat-guide/1.0` schema 與 `concat` 套件參數邊界檢查。
+  - 端到端實測 `uv run --no-sync python crossModalTransformer/diagnose_reel_video.py "D:\NewReels\aranthnh\video_001.mp4" --no-gui --out-dir <scratch>\e2e_test` 通過（exit code 0），正確產出 `video_001_diagnostic.json`、`video_001_diagnostic.png` 與 `video_001_concat_guide.json`（`NEUTRAL`, `fps=30.0`, `720x1280`, `face_valid_ratio=1.0`, `actions=5`, `anchors=1`）；並驗證 `--no-concat-guide` 可正確略過指引檔產出。
+- **給下一位 Agent 的交接備忘**：
+  - 執行 `diagnose_reel_video.py` 時會自動同步產生 `*_concat_guide.json` 供 `concat` AI 剪輯代理讀取；既有 `*_diagnostic.json` 亦可用 `uv run --no-sync python crossModalTransformer/concat_edit_guide.py <path_to_diagnostic.json>` 離線轉換。
 
 ### 2026-12-07 — Semantic v2 三模態顯著性與特徵貢獻度分析（HC3 OLS + Exact Shapley $R^2$ + 5-Fold 非線性排列重要度）
 - **基準 Commit**：`e9c345d`（接續升冪重排與每月增量爬蟲工作區）

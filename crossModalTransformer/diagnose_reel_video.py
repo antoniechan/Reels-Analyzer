@@ -50,16 +50,52 @@ except ImportError:
     VIDEO_PROC_DIR = PROJECT_ROOT / "videoProcessing"
     MODEL_FILE_NAME = VIDEO_PROC_DIR / "face_landmarker.task"
 
+try:
+    from crossModalTransformer.concat_edit_guide import build_concat_edit_guide, probe_video_metadata
+except ImportError:
+    from concat_edit_guide import build_concat_edit_guide, probe_video_metadata
+
 ENGINE_DIR = Path(TRANSFORMER_DIR) / "transformer_engine_all_features"
 if not ENGINE_DIR.exists() and (CURRENT_DIR / "transformer_engine_all_features").exists():
     ENGINE_DIR = CURRENT_DIR / "transformer_engine_all_features"
 
 MODEL_PATH = ENGINE_DIR / "best_reels_transformer.pth"
 STATS_PATH = ENGINE_DIR / "transformer_norm_stats.json"
+GOOD_BASELINE_PATH = ENGINE_DIR / "good_tier_baseline.json"
 DATASET_PATH = ENGINE_DIR / "transformer_multimodal_dataset_all_features.pt"
 
 FACE_MODEL_PATH = Path(MODEL_FILE_NAME)
 FACE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+
+
+def configure_cjk_matplotlib_font():
+    """註冊 Linux/Colab 常見 Noto CJK 字型並設定 Matplotlib 繁體中文字型清單。"""
+    from matplotlib import font_manager
+
+    candidate_paths = [
+        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+        Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
+        Path("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
+    ]
+    for font_path in candidate_paths:
+        if font_path.exists():
+            try:
+                font_manager.fontManager.addfont(str(font_path))
+            except Exception:
+                pass
+
+    plt.rcParams["font.sans-serif"] = [
+        "Microsoft JhengHei",
+        "Noto Sans CJK TC",
+        "Noto Sans CJK SC",
+        "Noto Sans CJK JP",
+        "PingFang TC",
+        "WenQuanYi Zen Hei",
+        "SimHei",
+        "Arial Unicode MS",
+        "DejaVu Sans",
+    ]
+    plt.rcParams["axes.unicode_minus"] = False
 
 TIER_NAMES = ["BAD (Bottom 25%)", "NEUTRAL (Middle 50%)", "GOOD (Top 25%)"]
 
@@ -533,9 +569,14 @@ def align_landmarks_procrustes(pts: np.ndarray, ref_pts: np.ndarray, rigid_indic
     return aligned
 
 
-def extract_visual_and_qc_features(video_path: Path, max_sec: int = 120):
+def extract_visual_and_qc_features(
+    video_path: Path,
+    max_sec: int = 120,
+    face_model_path: Path = FACE_MODEL_PATH,
+):
     """提取每秒 8 維 Macroscopic Visual + 20 維 Quasi-Conformal Facial Kinematics"""
-    ensure_face_model(FACE_MODEL_PATH)
+    face_model_path = Path(face_model_path)
+    ensure_face_model(face_model_path)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise RuntimeError(f"無法開啟影片檔案: {video_path}")
@@ -546,7 +587,7 @@ def extract_visual_and_qc_features(video_path: Path, max_sec: int = 120):
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     total_sec = min(max_sec, max(1, int(total_frames // fps)))
 
-    base_options = mp_python.BaseOptions(model_asset_path=str(FACE_MODEL_PATH))
+    base_options = mp_python.BaseOptions(model_asset_path=str(face_model_path))
     options = mp_vision.FaceLandmarkerOptions(
         base_options=base_options,
         running_mode=mp_vision.RunningMode.IMAGE,
@@ -765,11 +806,37 @@ def extract_audio_and_semantic_features(video_path: Path, total_sec: int):
 # ==============================================================================
 # 3. GOOD-Tier Baseline Calibration & Constrained B-Roll DP Scheduler
 # ==============================================================================
-def load_good_tier_baseline(norm_mean: np.ndarray, norm_std: np.ndarray):
-    """載入 GOOD 級別影片的特徵基準均值與標準差；若無資料集則回退至全體正規化基準"""
-    if DATASET_PATH.exists():
+def load_good_tier_baseline(
+    norm_mean: np.ndarray,
+    norm_std: np.ndarray,
+    baseline_path: Path = GOOD_BASELINE_PATH,
+    dataset_path: Path = DATASET_PATH,
+):
+    """載入 GOOD 級別影片的特徵基準均值與標準差；優先讀取輕量 JSON 快取，若無則回退資料集或正規化基準"""
+    baseline_path = Path(baseline_path) if baseline_path is not None else None
+    if baseline_path is not None and baseline_path.exists():
         try:
-            raw_data = torch.load(DATASET_PATH, weights_only=False)
+            with open(baseline_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            g_mean = cached.get("good_mean")
+            g_std = cached.get("good_std")
+            if (
+                isinstance(g_mean, list)
+                and isinstance(g_std, list)
+                and len(g_mean) == len(norm_mean)
+                and len(g_std) == len(norm_mean)
+            ):
+                return (
+                    np.array(g_mean, dtype=np.float32),
+                    np.clip(np.array(g_std, dtype=np.float32), 1e-5, None),
+                )
+        except Exception:
+            pass
+
+    dataset_path = Path(dataset_path) if dataset_path is not None else None
+    if dataset_path is not None and dataset_path.exists():
+        try:
+            raw_data = torch.load(dataset_path, weights_only=False)
             good_frames = [
                 r["time_series"][:120].numpy()
                 for r in raw_data
@@ -1074,8 +1141,7 @@ def save_diagnostic_plot(
     T = len(sec_scores)
     t_grid = np.arange(T)
 
-    plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
-    plt.rcParams["axes.unicode_minus"] = False
+    configure_cjk_matplotlib_font()
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(13, 7.6), dpi=200, sharex=True)
     fig.patch.set_facecolor("#0f172a")
 
@@ -1203,8 +1269,7 @@ class ReelsDiagnosticViewer:
         self._closed = False
         self.chart_tabs = {}  # tab_widget -> {canvas, fig, axes, cursors, bg}
 
-        plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
-        plt.rcParams["axes.unicode_minus"] = False
+        configure_cjk_matplotlib_font()
 
         self._setup_window()
         self._build_layout()
@@ -1966,37 +2031,48 @@ def launch_diagnostic_viewer(
     root.mainloop()
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Reels 33 維多模態秒級診斷與 B-Roll 排程工具")
-    parser.add_argument("video_path", type=str, help="輸入待診斷的短影音 MP4 路徑")
-    parser.add_argument("--threshold", type=float, default=-0.35, help="綜合評分觸發 B-Roll 門檻 (預設 -0.35)")
-    parser.add_argument("--feat-threshold", type=float, default=-1.0, help="單項特徵需改進 Z-score 門檻 (預設 -1.0)")
-    parser.add_argument("--rho-a", type=float, default=0.70, help="最低 A-Roll 講者保留比例 (預設 0.70)")
-    parser.add_argument(
-        "--out-dir",
-        type=str,
-        default=str(Path(TRANSFORMER_DIR) / "diagnostic_outputs"),
-        help="診斷報告與圖表輸出目錄",
-    )
-    parser.add_argument("--no-gui", action="store_true", help="僅輸出終端機與檔案報告，不開啟互動視窗")
-    args = parser.parse_args()
-
-    video_path = Path(args.video_path)
+def diagnose_video(
+    video_path,
+    threshold: float = -0.35,
+    feat_threshold: float = -1.0,
+    rho_a: float = 0.70,
+    max_sec: int = 120,
+    out_dir=None,
+    concat_out=None,
+    export_concat_guide: bool = True,
+    model_path=None,
+    stats_path=None,
+    baseline_path=None,
+    dataset_path=None,
+    face_model_path=None,
+    verbose: bool = True,
+) -> dict:
+    """執行單支短影音之 33 維多模態特徵提取、Transformer 品質推論、GOOD 基準診斷、DP B-Roll 排程與檔案匯出。"""
+    video_path = Path(video_path)
     if not video_path.exists():
-        print(f"[-] 找不到輸入影片: {video_path}")
-        sys.exit(1)
+        raise FileNotFoundError(f"找不到輸入影片: {video_path}")
 
-    print("=" * 88)
-    print("【Reels 33 維多模態秒級診斷與 B-Roll 排程工具 (ReelsDiagnosticTransformer)】")
-    print(f"[*] 目標影片: {video_path}")
-    print(f"[*] 模型權重: {MODEL_PATH}")
-    print("=" * 88)
+    resolved_model_path = Path(model_path) if model_path is not None else MODEL_PATH
+    resolved_stats_path = Path(stats_path) if stats_path is not None else STATS_PATH
+    resolved_baseline_path = Path(baseline_path) if baseline_path is not None else GOOD_BASELINE_PATH
+    resolved_dataset_path = Path(dataset_path) if dataset_path is not None else DATASET_PATH
+    resolved_face_model_path = Path(face_model_path) if face_model_path is not None else FACE_MODEL_PATH
+    resolved_out_dir = Path(out_dir) if out_dir is not None else (Path(TRANSFORMER_DIR) / "diagnostic_outputs")
 
-    if not MODEL_PATH.exists() or not STATS_PATH.exists():
-        print("[-] 找不到已訓練模型或正規化參數檔，請先執行 train_transformer_all_features.py。")
-        sys.exit(1)
+    if not resolved_model_path.exists() or not resolved_stats_path.exists():
+        raise FileNotFoundError(
+            f"找不到已訓練模型或正規化參數檔 ({resolved_model_path}, {resolved_stats_path})，"
+            "請先執行 train_transformer_all_features.py。"
+        )
 
-    with open(STATS_PATH, "r", encoding="utf-8") as f:
+    if verbose:
+        print("=" * 88)
+        print("【Reels 33 維多模態秒級診斷與 B-Roll 排程工具 (ReelsDiagnosticTransformer)】")
+        print(f"[*] 目標影片: {video_path}")
+        print(f"[*] 模型權重: {resolved_model_path}")
+        print("=" * 88)
+
+    with open(resolved_stats_path, "r", encoding="utf-8") as f:
         stats = json.load(f)
 
     norm_mean = np.array(stats["mean"], dtype=np.float32)
@@ -2017,12 +2093,15 @@ def main():
         num_classes=3,
         dropout=0.15,
     ).to(device)
-    model.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
+    model.load_state_dict(torch.load(resolved_model_path, map_location=device, weights_only=True))
     model.eval()
-    print("[+] 成功載入 ReelsDiagnosticTransformer 權重！")
+    if verbose:
+        print(f"[+] 成功載入 ReelsDiagnosticTransformer 權重！(裝置: {device})")
+        print("[*] 正在提取逐秒 33 維多模態特徵 (Visual + Quasi-Conformal Face Mesh + Audio)...")
 
-    print("[*] 正在提取逐秒 33 維多模態特徵 (Visual + Quasi-Conformal Face Mesh + Audio)...")
-    vis_series, qc_series, face_valid_mask = extract_visual_and_qc_features(video_path, max_sec=120)
+    vis_series, qc_series, face_valid_mask = extract_visual_and_qc_features(
+        video_path, max_sec=max_sec, face_model_path=resolved_face_model_path
+    )
     T = vis_series.shape[0]
     aud_series = extract_audio_and_semantic_features(video_path, total_sec=T)
     raw_series = np.concatenate([vis_series, qc_series, aud_series], axis=1)  # (T, 33)
@@ -2039,38 +2118,43 @@ def main():
     pred_label = TIER_NAMES[pred_idx]
 
     # 2. GOOD 基準標準化與逐秒多維度診斷
-    good_mean, good_std = load_good_tier_baseline(norm_mean, norm_std)
+    good_mean, good_std = load_good_tier_baseline(
+        norm_mean,
+        norm_std,
+        baseline_path=resolved_baseline_path,
+        dataset_path=resolved_dataset_path,
+    )
     z_mat = FEATURE_POLARITY[None, :] * ((raw_series - good_mean[None, :]) / good_std[None, :])
     z_clipped = np.clip(z_mat, -3.0, 3.0)
     sec_scores = z_clipped @ FEATURE_WEIGHTS
-    gains = np.maximum(0.0, args.threshold - sec_scores)
+    gains = np.maximum(0.0, threshold - sec_scores)
 
     # 3. 動態規劃排程最佳 B-Roll 切鏡區間
-    schedule = schedule_broll_cutaways_dp(gains, rho_a=args.rho_a)
+    schedule = schedule_broll_cutaways_dp(gains, rho_a=rho_a)
     diag_result = build_multifeature_diagnostics(
         z_mat=z_mat,
         sec_scores=sec_scores,
         schedule=schedule,
-        threshold=args.threshold,
-        feat_threshold=args.feat_threshold,
+        threshold=threshold,
+        feat_threshold=feat_threshold,
     )
 
-    print_diagnostic_summary(
-        pred_label=pred_label,
-        probs=probs,
-        face_valid_mask=face_valid_mask,
-        T=T,
-        rho_a=args.rho_a,
-        threshold=args.threshold,
-        schedule=schedule,
-        diag_result=diag_result,
-    )
+    if verbose:
+        print_diagnostic_summary(
+            pred_label=pred_label,
+            probs=probs,
+            face_valid_mask=face_valid_mask,
+            T=T,
+            rho_a=rho_a,
+            threshold=threshold,
+            schedule=schedule,
+            diag_result=diag_result,
+        )
 
-    out_dir = Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    resolved_out_dir.mkdir(parents=True, exist_ok=True)
     stem = video_path.stem
-    out_json = out_dir / f"{stem}_diagnostic.json"
-    out_png = out_dir / f"{stem}_diagnostic.png"
+    out_json = resolved_out_dir / f"{stem}_diagnostic.json"
+    out_png = resolved_out_dir / f"{stem}_diagnostic.png"
 
     broll_schedule_enriched = []
     for seg in diag_result["segments"]:
@@ -2092,9 +2176,9 @@ def main():
             "neutral": round(float(probs[1]), 4),
             "good": round(float(probs[2]), 4),
         },
-        "rho_a": args.rho_a,
-        "threshold": args.threshold,
-        "feat_threshold": args.feat_threshold,
+        "rho_a": rho_a,
+        "threshold": threshold,
+        "feat_threshold": feat_threshold,
         "global_issues": diag_result["global_issues"],
         "diagnostic_segments": diag_result["segments"],
         "broll_schedule": broll_schedule_enriched,
@@ -2104,27 +2188,117 @@ def main():
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
 
-    save_diagnostic_plot(sec_scores, frame_risks, schedule, pred_label, probs, args.rho_a, out_png, args.threshold)
-    print("-" * 88)
-    print(f"[+] 診斷 JSON 報告已儲存: {out_json}")
-    print(f"[+] 視覺化診斷圖表已儲存: {out_png}")
-    print("=" * 88)
+    save_diagnostic_plot(sec_scores, frame_risks, schedule, pred_label, probs, rho_a, out_png, threshold)
+    if verbose:
+        print("-" * 88)
+        print(f"[+] 診斷 JSON 報告已儲存: {out_json}")
+        print(f"[+] 視覺化診斷圖表已儲存: {out_png}")
+
+    concat_guide = None
+    out_concat_json = None
+    if export_concat_guide:
+        out_concat_json = Path(concat_out) if concat_out else (resolved_out_dir / f"{stem}_concat_guide.json")
+        out_concat_json.parent.mkdir(parents=True, exist_ok=True)
+        concat_guide = build_concat_edit_guide(
+            diagnostic_report=report,
+            video_metadata=probe_video_metadata(video_path),
+            face_valid_mask=face_valid_mask,
+            z_mat=z_mat,
+        )
+        with open(out_concat_json, "w", encoding="utf-8") as f:
+            json.dump(concat_guide, f, indent=2, ensure_ascii=False)
+        if verbose:
+            ga = concat_guide["global_adjustments"]
+            print(f"[+] Concat AI 剪輯指引 JSON 已儲存: {out_concat_json}")
+            print(
+                f"    -> 全片調色: {'建議' if ga['video_grade']['recommended'] else '略過'} | "
+                f"全片音訊: {'建議' if ga['audio_mastering']['recommended'] else '略過'} | "
+                f"時間軸動作: {len(concat_guide['timeline_actions'])} 項 | "
+                f"保留 A-Roll 亮點段: {len(concat_guide['keep_aroll_anchors'])} 段"
+            )
+
+    if verbose:
+        print("=" * 88)
+
+    return {
+        "video_path": video_path,
+        "duration_sec": int(T),
+        "pred_idx": pred_idx,
+        "pred_label": pred_label,
+        "probs": probs,
+        "raw_series": raw_series,
+        "z_mat": z_mat,
+        "good_mean": good_mean,
+        "good_std": good_std,
+        "sec_scores": sec_scores,
+        "frame_risks": frame_risks,
+        "face_valid_mask": face_valid_mask,
+        "schedule": schedule,
+        "diag_result": diag_result,
+        "report": report,
+        "concat_guide": concat_guide,
+        "out_json": out_json,
+        "out_png": out_png,
+        "out_concat_json": out_concat_json,
+        "threshold": float(threshold),
+        "feat_threshold": float(feat_threshold),
+        "rho_a": float(rho_a),
+        "device": str(device),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Reels 33 維多模態秒級診斷與 B-Roll 排程工具")
+    parser.add_argument("video_path", type=str, help="輸入待診斷的短影音 MP4 路徑")
+    parser.add_argument("--threshold", type=float, default=-0.35, help="綜合評分觸發 B-Roll 門檻 (預設 -0.35)")
+    parser.add_argument("--feat-threshold", type=float, default=-1.0, help="單項特徵需改進 Z-score 門檻 (預設 -1.0)")
+    parser.add_argument("--rho-a", type=float, default=0.70, help="最低 A-Roll 講者保留比例 (預設 0.70)")
+    parser.add_argument(
+        "--out-dir",
+        type=str,
+        default=str(Path(TRANSFORMER_DIR) / "diagnostic_outputs"),
+        help="診斷報告與圖表輸出目錄",
+    )
+    parser.add_argument(
+        "--concat-out",
+        type=str,
+        default=None,
+        help="自訂 Concat AI 剪輯指引 JSON 輸出路徑（預設為 <out-dir>/<stem>_concat_guide.json）",
+    )
+    parser.add_argument("--no-concat-guide", action="store_true", help="不輸出 Concat AI 剪輯指引 JSON")
+    parser.add_argument("--no-gui", action="store_true", help="僅輸出終端機與檔案報告，不開啟互動視窗")
+    args = parser.parse_args()
+
+    try:
+        result = diagnose_video(
+            video_path=args.video_path,
+            threshold=args.threshold,
+            feat_threshold=args.feat_threshold,
+            rho_a=args.rho_a,
+            out_dir=args.out_dir,
+            concat_out=args.concat_out,
+            export_concat_guide=not args.no_concat_guide,
+            verbose=True,
+        )
+    except FileNotFoundError as exc:
+        print(f"[-] {exc}")
+        sys.exit(1)
 
     if not args.no_gui:
         print("[*] 正在開啟互動式診斷播放視窗...")
         launch_diagnostic_viewer(
-            video_path=video_path,
-            raw_series=raw_series,
-            z_mat=z_mat,
-            good_mean=good_mean,
-            sec_scores=sec_scores,
-            frame_risks=frame_risks,
-            schedule=schedule,
-            diag_result=diag_result,
-            pred_label=pred_label,
-            probs=probs,
-            rho_a=args.rho_a,
-            threshold=args.threshold,
+            video_path=result["video_path"],
+            raw_series=result["raw_series"],
+            z_mat=result["z_mat"],
+            good_mean=result["good_mean"],
+            sec_scores=result["sec_scores"],
+            frame_risks=result["frame_risks"],
+            schedule=result["schedule"],
+            diag_result=result["diag_result"],
+            pred_label=result["pred_label"],
+            probs=result["probs"],
+            rho_a=result["rho_a"],
+            threshold=result["threshold"],
         )
 
 
