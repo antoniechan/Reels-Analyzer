@@ -55,7 +55,7 @@
 - [x] **全庫時間升冪重新編號遷移與每月增量爬蟲升級**：以 `dataProcessing/reindex_videos_ascending.py` 將 174 帳號、3,000 支影片全面改為時間升冪（`video_001` 最舊 → `video_N` 最新，同步所有媒體檔、表頭、JSON、8 份有效 CSV 與 3 份 `.pt`）；並升級 `dataCurator/` 為支援 `--month YYYY-MM`、`onlyPostsNewerThan`、`skipPinnedPosts`、`scrape_state.json` 去重記憶與升冪追加之每月增量採集引擎。
 - [x] **Semantic v2 三模態計量迴歸、Exact Shapley $R^2$ 與非線性排列貢獻度分析**：以 `crossModalAnalysis/analyze_tri_modal_semantic_v2.py` 重算 Semantic v2 Mask-Aware 視聽同步並整合四大模態共 40 個無共線性指標（最高 Centered VIF = `7.58`），完成 6 大應變數之 HC3 OLS、Pratt %／半偏 $\Delta R^2$、創作者內固定效應（FE）、Exact Shapley $R^2$ 拆解與 5-Fold OOF `HistGradientBoosting` 排列重要度分析，成果存於 `crossModalAnalysis/tri_factor_results_semantic_v2/`。
 - [x] **新增 Concat AI 剪輯指引 JSON 匯出與轉換引擎（`crossModalTransformer/concat_edit_guide.py`）**：將 `diagnose_reel_video.py` 的 Transformer 分級、GOOD-tier Z-score 診斷與 DP B-Roll 切鏡排程轉譯為對齊本地 `concat` 剪輯軟體 MCP 工具與套件參數上限的 `*_concat_guide.json`（`schema_version: "reels-concat-guide/1.0"`），支援全片視音訊問題自動升格去重、安全參數映射、時序行動與 A-Roll 保留亮點，並整合至 `diagnose_reel_video.py` 預設輸出流程。
-- [x] **建置 Google Colab 版影片診斷與互動式儀表板（`crossModalTransformer/diagnose_reels_colab.ipynb` & `colab_viewer.py`）**：產生輕量 GOOD-tier 基準快取 `good_tier_baseline.json`（750 支 GOOD 影片、47,625 幀），將 `diagnose_reel_video.py` 核心推論拆為可重複呼叫之 `diagnose_video()` API 並加入 Linux Noto CJK 字型設定，同時以零 CDN HTML5 `<video>` + Canvas 雙欄儀表板（`colab_viewer.py`）替代桌面 Tkinter，讓 Colab 用戶可上傳／掛載／連結自訂影片並進行同步點擊跳轉與完整報告 `.zip` 下載。
+- [x] **建置 Google Colab 版影片診斷與互動式時間軸 GUI（`crossModalTransformer/diagnose_reels_colab.ipynb` & `colab_viewer.py`）**：產生輕量 GOOD-tier 基準快取 `good_tier_baseline.json`（750 支 GOOD 影片、47,625 幀），將 `diagnose_reel_video.py` 核心推論拆為可重複呼叫之 `diagnose_video()` API（`concat_edit_guide` 設為可選相依）並加入 Linux Noto CJK 字型設定；同時於 `colab_viewer.py` 建置無 Concat 相依的 6 分頁零 CDN HTML5 + Canvas 雙欄 GUI（含滑鼠懸停數值提示、點擊拖曳時間軸、每張圖表即時秒級讀數，以及「全 33 項特徵數值」單項放大時間線＋逐秒數值表），並支援匯出 `*_feature_timeline.csv` 與 `.zip` 完整報告。
 
 ### 進行中／待辦與潛在後續任務
 - [ ] **將 Semantic v2 增強版 Transformer（或 14 維二分類模型）整合進診斷工具（視後續需求決定）**：目前 `crossModalTransformer/diagnose_reel_video.py` 仍載入舊版 33 維三分類模型（`transformer_engine_all_features/`），後續可視需求改接 `semantic_v2_experiments/best_enhanced_3class.pth` / `best_enhanced_binary.pth` 或 `pruned_binary_14d/`。
@@ -115,6 +115,28 @@
 ```
 
 ---
+
+### 2026-12-12 (續) — 移除 Colab 端 Concat 關聯並升級全 33 項特徵時間線互動 GUI
+- **基準 Commit**：`da61286`（接續同日稍早 Colab 初版工作區）
+- **完成項目**：
+  - `crossModalTransformer/diagnose_reel_video.py`：將 `concat_edit_guide` 匯入改為可選（缺檔時安全降級為 `None`），並保留本機 CLI 預設行為。
+  - 全面升級 `crossModalTransformer/colab_viewer.py`（移除所有 Concat 參考，對齊並強化原版桌面 GUI 的時間軸特徵檢視能力）：
+    1. `_build_payload()` 納入 `good_std` 與 `feature_polarity`，移除 `concat_summary` 與處方分頁的 Concat 區塊。
+    2. 全圖表支援**滑鼠懸停十字準線與浮動數值 Tooltip**、**標題列即時當前秒數讀數**、**Canvas 點擊與拖曳時間軸 Scrubbing**、獨立時間拉桿與鍵盤快捷鍵（空白鍵播放/暫停、左右方向鍵 ±1s）。
+    3. 右側擴充為 **6 大互動分頁**：除原有總覽、視覺光影 8 項、臉部微表情 5 區、聲學語意 5 項與診斷處方清單外，新增「**全 33 項特徵數值**」分頁（含分群下拉選單放大檢視任一特徵時間線與 `GOOD mean ± 1 SD` 參考帶，以及可依模態篩選並隨影片秒數即時更新的 33 特徵數值表）。
+  - 精簡重構 `crossModalTransformer/diagnose_reels_colab.ipynb`（6 個結構化 Cell）：移除所有 Concat 匯入／開關／表格／JSON 打包項目；Cell 2 改用 `cv2.VideoCapture` 直接探測影片資訊；Cell 3 執行診斷後即時匯出 `*_feature_timeline.csv` 並啟動 6 分頁互動 GUI；Cell 4 展示全 33 項特徵統計摘要與逐秒時間軸預覽表；Cell 5 打包 `.json`、`.png`、`*_feature_timeline.csv` 與互動式 `.html` 為 `.zip`。
+- **主要異動檔案**：
+  - `crossModalTransformer/diagnose_reel_video.py`（`concat_edit_guide` 改為可選匯入）
+  - `crossModalTransformer/colab_viewer.py`（移除 Concat 並升級 6 分頁時間線特徵數值 GUI）
+  - `crossModalTransformer/diagnose_reels_colab.ipynb`（更新為 6 Cell 無 Concat 版本並匯出 `*_feature_timeline.csv`）
+  - `AGENTS.md`（同步更新）
+- **驗證結果**：
+  - `uv run --no-sync python -m py_compile crossModalTransformer/diagnose_reel_video.py crossModalTransformer/colab_viewer.py` 通過（exit code 0）。
+  - 無 Concat 稽核通過：`colab_viewer.py` 含 0 筆 `concat`；`diagnose_reels_colab.ipynb` 僅於呼叫 `diagnose_video` 關閉旗標處傳入 `export_concat_guide=False`，無任何 Concat UI、匯入或表格。
+  - `diagnose_reels_colab.ipynb` 結構與 AST 檢查通過：`nbformat=4`、共 `6` 個 cell，所有程式碼 cell 皆通過 `ast.parse`。
+  - 端到端測試（`D:\NewReels\aranthnh\video_001.mp4` → `<scratch>\colab_gui_v2_test`，`export_concat_guide=False`）通過：`out_concat_json` 為 `None` 且未產出 `*_concat_guide.json`；`video_001_interactive_report.html`（`857,253` bytes）含 `<video`、`data:video/mp4;base64,`、`rd-tooltip`、完整 6 大分頁（含 `全 33 項特徵數值`）、33 維 `good_std` 與 `NEUTRAL (Middle 50%)`（`T=18`）內嵌 JSON，且 HTML 內不含 `concat`。
+- **給下一位 Agent 的交接備忘**：
+  - 本機 CLI (`diagnose_reel_video.py`) 仍預設維持 `concat_edit_guide` 匯出相容性；Colab 版則完全獨立且不產生 Concat 檔案。推送至 GitHub `main` 後即可直接於 Colab 以 `github` 模式開啟。
 
 ### 2026-12-12 — 建置 Google Colab 版 `diagnose_reels` 互動式診斷工具與瀏覽器儀表板
 - **基準 Commit**：`da61286`（接續工作區既有 `concat_edit_guide.py` 與 `diagnose_reel_video.py` 改動）

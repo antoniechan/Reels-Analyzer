@@ -53,7 +53,11 @@ except ImportError:
 try:
     from crossModalTransformer.concat_edit_guide import build_concat_edit_guide, probe_video_metadata
 except ImportError:
-    from concat_edit_guide import build_concat_edit_guide, probe_video_metadata
+    try:
+        from concat_edit_guide import build_concat_edit_guide, probe_video_metadata
+    except ImportError:
+        build_concat_edit_guide = None
+        probe_video_metadata = None
 
 ENGINE_DIR = Path(TRANSFORMER_DIR) / "transformer_engine_all_features"
 if not ENGINE_DIR.exists() and (CURRENT_DIR / "transformer_engine_all_features").exists():
@@ -2196,7 +2200,7 @@ def diagnose_video(
 
     concat_guide = None
     out_concat_json = None
-    if export_concat_guide:
+    if export_concat_guide and build_concat_edit_guide is not None and probe_video_metadata is not None:
         out_concat_json = Path(concat_out) if concat_out else (resolved_out_dir / f"{stem}_concat_guide.json")
         out_concat_json.parent.mkdir(parents=True, exist_ok=True)
         concat_guide = build_concat_edit_guide(

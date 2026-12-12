@@ -3,9 +3,11 @@
 """
 Colab & Web Interactive Diagnostic Dashboard for ReelsDiagnosticTransformer
 ---------------------------------------------------------------------------
-Provides a zero-CDN, self-contained HTML5 + Canvas interactive viewer that
-replaces the desktop Tkinter GUI (`ReelsDiagnosticViewer`) for Google Colab
-and browser-based inspection.
+Provides a zero-CDN, self-contained HTML5 + Canvas interactive GUI that
+replaces the desktop Tkinter viewer (`ReelsDiagnosticViewer`) for Google Colab
+and browser-based inspection, with live per-second feature value readouts,
+hover crosshair tooltips, click-and-drag timeline scrubbing, and a full
+33-feature timeline value inspector.
 """
 
 import base64
@@ -27,9 +29,17 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 try:
-    from crossModalTransformer.diagnose_reel_video import FEATURE_SPECS, get_feature_spec
+    from crossModalTransformer.diagnose_reel_video import (
+        FEATURE_POLARITY,
+        FEATURE_SPECS,
+        get_feature_spec,
+    )
 except ImportError:
-    from diagnose_reel_video import FEATURE_SPECS, get_feature_spec
+    from diagnose_reel_video import (
+        FEATURE_POLARITY,
+        FEATURE_SPECS,
+        get_feature_spec,
+    )
 
 
 def prepare_web_preview_mp4(
@@ -107,36 +117,26 @@ def _build_payload(result: dict) -> dict:
     raw_series = np.asarray(result["raw_series"], dtype=np.float32)
     z_mat = np.asarray(result["z_mat"], dtype=np.float32)
     good_mean = np.asarray(result["good_mean"], dtype=np.float32)
+    good_std_raw = result.get("good_std")
+    if good_std_raw is not None:
+        good_std = np.asarray(good_std_raw, dtype=np.float32)
+    else:
+        good_std = np.ones(raw_series.shape[1], dtype=np.float32)
     sec_scores = np.asarray(result["sec_scores"], dtype=np.float32)
     frame_risks = np.asarray(result["frame_risks"], dtype=np.float32)
     face_valid_mask = np.asarray(result["face_valid_mask"], dtype=bool)
     probs = np.asarray(result["probs"], dtype=np.float32)
     schedule = result.get("schedule", [])
     diag_result = result.get("diag_result", {})
-    concat_guide = result.get("concat_guide")
 
-    T = int(raw_series.shape[0])
-    feature_specs = [get_feature_spec(i) for i in range(max(len(FEATURE_SPECS), raw_series.shape[1]))]
-
-    concat_summary = None
-    if isinstance(concat_guide, dict):
-        ga = concat_guide.get("global_adjustments", {})
-        vg = ga.get("video_grade", {})
-        am = ga.get("audio_mastering", {})
-        concat_summary = {
-            "schema_version": concat_guide.get("schema_version", ""),
-            "video_grade_recommended": bool(vg.get("recommended", False)),
-            "video_grade_effects": vg.get("effects", []),
-            "audio_mastering_recommended": bool(am.get("recommended", False)),
-            "audio_mastering_effects": am.get("effects", []),
-            "timeline_action_count": len(concat_guide.get("timeline_actions", [])),
-            "timeline_actions": concat_guide.get("timeline_actions", [])[:12],
-            "keep_aroll_anchors": concat_guide.get("keep_aroll_anchors", []),
-        }
+    T, D = int(raw_series.shape[0]), int(raw_series.shape[1])
+    feature_specs = [get_feature_spec(i) for i in range(max(len(FEATURE_SPECS), D))]
+    polarity = [int(FEATURE_POLARITY[i]) if i < len(FEATURE_POLARITY) else 1 for i in range(D)]
 
     return {
         "video_name": video_path.name,
         "duration_sec": T,
+        "num_features": D,
         "pred_label": str(result["pred_label"]),
         "pred_idx": int(result.get("pred_idx", int(np.argmax(probs)))),
         "probs": [round(float(p), 4) for p in probs],
@@ -150,12 +150,13 @@ def _build_payload(result: dict) -> dict:
         "raw_series": [[round(float(v), 5) for v in row] for row in raw_series],
         "z_mat": [[round(float(v), 4) for v in row] for row in z_mat],
         "good_mean": [round(float(v), 5) for v in good_mean],
+        "good_std": [round(float(v), 5) for v in good_std],
+        "feature_polarity": polarity,
         "schedule": [[int(s), int(e), round(float(g), 4)] for s, e, g in schedule],
         "global_issues": diag_result.get("global_issues", []),
         "segments": diag_result.get("segments", []),
         "per_second_issues": diag_result.get("per_second_issues", []),
         "feature_specs": feature_specs,
-        "concat_summary": concat_summary,
     }
 
 
@@ -165,8 +166,10 @@ def build_interactive_html(
     max_preview_height: int = 480,
 ) -> str:
     """
-    Build a self-contained HTML + CSS + Vanilla JS interactive diagnostic dashboard
-    with synchronized video playback, 5 chart/prescription tabs, and click-to-seek.
+    Build a self-contained HTML + CSS + Vanilla JS interactive diagnostic GUI
+    with synchronized video playback, hover crosshair value tooltips,
+    click-and-drag timeline scrubbing, and a 6-tab inspector including a full
+    33-feature timeline & per-second value table.
     """
     payload = _build_payload(result)
     video_path = Path(result["video_path"])
@@ -201,15 +204,14 @@ def build_interactive_html(
         )
     else:
         note_text = (
-            "未嵌入影片預覽（仍可使用下方時間拉桿或點擊圖表檢視逐秒診斷）"
+            "未嵌入影片預覽（可使用下方時間拉桿或點擊圖表檢視逐秒特徵數值與診斷）"
             if not embed_video
-            else "無法產生內嵌影片預覽（仍可使用時間拉桿與圖表點擊跳轉）"
+            else "無法產生內嵌影片預覽（可使用時間拉桿與圖表點擊跳轉）"
         )
         video_block_html = (
             f'<div class="video-placeholder">'
             f'<div class="vp-title">🎬 {escaped_video_name}</div>'
             f'<div class="vp-sub">{html.escape(note_text)}</div>'
-            f'<input id="{root_id}-fallback-scrub" type="range" min="0" max="{max(1, T)}" step="0.1" value="0" />'
             f"</div>"
         )
 
@@ -220,7 +222,7 @@ def build_interactive_html(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Reels 多模態診斷儀表板 — {escaped_video_name}</title>
+<title>Reels 多模態診斷與特徵時間軸檢視器 — {escaped_video_name}</title>
 <style>
 #{root_id} {{
   font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -231,6 +233,8 @@ def build_interactive_html(
   overflow: hidden;
   box-sizing: border-box;
   margin: 8px 0;
+  position: relative;
+  outline: none;
 }}
 #{root_id} *, #{root_id} *::before, #{root_id} *::after {{
   box-sizing: border-box;
@@ -302,11 +306,11 @@ def build_interactive_html(
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 220px;
+  min-height: 210px;
 }}
 #{root_id} video {{
   width: 100%;
-  max-height: 410px;
+  max-height: 400px;
   display: block;
   background: #020617;
 }}
@@ -324,11 +328,6 @@ def build_interactive_html(
 #{root_id} .video-placeholder .vp-sub {{
   font-size: 12px;
   color: #94a3b8;
-  margin-bottom: 12px;
-}}
-#{root_id} .video-placeholder input[type="range"] {{
-  width: 100%;
-  accent-color: #38bdf8;
 }}
 #{root_id} .rd-status-badge {{
   padding: 7px 10px;
@@ -372,6 +371,12 @@ def build_interactive_html(
   font-weight: 700;
   color: #cbd5e1;
 }}
+#{root_id} .rd-scrubber {{
+  width: 100%;
+  accent-color: #38bdf8;
+  cursor: pointer;
+  margin: 2px 0;
+}}
 #{root_id} .rd-advice-title {{
   font-size: 12px;
   font-weight: 700;
@@ -382,8 +387,8 @@ def build_interactive_html(
   border: 1px solid #334155;
   border-radius: 8px;
   padding: 10px;
-  min-height: 220px;
-  max-height: 300px;
+  min-height: 210px;
+  max-height: 290px;
   overflow-y: auto;
   font-size: 12.5px;
   line-height: 1.55;
@@ -459,12 +464,22 @@ def build_interactive_html(
   font-weight: 700;
   color: #f8fafc;
 }}
+#{root_id} .rd-chart-live {{
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #fde68a;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  padding: 2px 7px;
+}}
 #{root_id} .rd-chart-legend {{
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   font-size: 11px;
   color: #cbd5e1;
+  margin-bottom: 4px;
 }}
 #{root_id} .rd-legend-item {{
   display: inline-flex;
@@ -481,6 +496,162 @@ def build_interactive_html(
   width: 100%;
   display: block;
   cursor: crosshair;
+}}
+#{root_id} .rd-tooltip {{
+  position: fixed;
+  z-index: 99999;
+  pointer-events: none;
+  display: none;
+  background: rgba(2, 6, 23, 0.96);
+  border: 1px solid #38bdf8;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #f8fafc;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  max-width: 320px;
+}}
+#{root_id} .rd-tooltip-head {{
+  font-weight: 700;
+  color: #facc15;
+  border-bottom: 1px solid #334155;
+  padding-bottom: 3px;
+  margin-bottom: 4px;
+}}
+#{root_id} .rd-tooltip-row {{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}}
+#{root_id} .rd-tooltip-lbl {{
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #cbd5e1;
+}}
+#{root_id} .rd-tooltip-val {{
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+  color: #f8fafc;
+}}
+#{root_id} .rd-inspector-bar {{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 8px 10px;
+}}
+#{root_id} .rd-select {{
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  min-width: 260px;
+}}
+#{root_id} .rd-stat-pills {{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+}}
+#{root_id} .rd-stat-pill {{
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: #cbd5e1;
+}}
+#{root_id} .rd-stat-pill strong {{
+  color: #38bdf8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}}
+#{root_id} .rd-filter-row {{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}}
+#{root_id} .rd-filter-btns {{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}}
+#{root_id} .rd-filter-btn {{
+  background: #0f172a;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}}
+#{root_id} .rd-filter-btn.active {{
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #38bdf8;
+}}
+#{root_id} .rd-table-wrap {{
+  max-height: 330px;
+  overflow-y: auto;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #0f172a;
+}}
+#{root_id} table.rd-table {{
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}}
+#{root_id} table.rd-table th {{
+  position: sticky;
+  top: 0;
+  background: #1e293b;
+  color: #94a3b8;
+  text-align: left;
+  padding: 7px 8px;
+  border-bottom: 1px solid #334155;
+  font-weight: 700;
+  z-index: 1;
+}}
+#{root_id} table.rd-table td {{
+  padding: 6px 8px;
+  border-bottom: 1px solid #1e293b;
+  color: #e2e8f0;
+}}
+#{root_id} table.rd-table tbody tr {{
+  cursor: pointer;
+  transition: background 0.12s ease;
+}}
+#{root_id} table.rd-table tbody tr:hover {{
+  background: #1e293b;
+}}
+#{root_id} table.rd-table tbody tr.selected-row {{
+  background: rgba(2, 132, 199, 0.25);
+}}
+#{root_id} .rd-mono {{
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}}
+#{root_id} .rd-z-ok {{
+  color: #34d399;
+  font-weight: 700;
+}}
+#{root_id} .rd-z-warn {{
+  color: #fbbf24;
+  font-weight: 700;
+}}
+#{root_id} .rd-z-bad {{
+  color: #f87171;
+  font-weight: 700;
 }}
 #{root_id} .rd-report-scroll {{
   max-height: 670px;
@@ -538,7 +709,7 @@ def build_interactive_html(
 </style>
 </head>
 <body>
-<div id="{root_id}">
+<div id="{root_id}" tabindex="0">
   <div class="rd-header">
     <div class="rd-title-group">
       <span class="rd-video-title">🎬 {escaped_video_name}</span>
@@ -563,7 +734,8 @@ def build_interactive_html(
         <button type="button" class="rd-btn" id="{root_id}-restart-btn">⏮ 重播</button>
         <span class="rd-time-readout" id="{root_id}-time">00.0s / {float(T):04.1f}s</span>
       </div>
-      <div class="rd-advice-title">當前秒數多維度修改提示（點擊右側圖表或分段即可跳轉）</div>
+      <input id="{root_id}-scrubber" class="rd-scrubber" type="range" min="0" max="{max(1, T)}" step="0.05" value="0" />
+      <div class="rd-advice-title">當前秒數多維度修改提示（空白鍵播放/暫停、方向鍵微調、圖表可點擊拖曳或懸停查看數值）</div>
       <div id="{root_id}-advice" class="rd-advice-box"></div>
     </div>
 
@@ -573,15 +745,18 @@ def build_interactive_html(
         <button type="button" class="rd-tab-btn" data-tab="visual">視覺光影 (8 項)</button>
         <button type="button" class="rd-tab-btn" data-tab="qc">臉部微表情 (5 區)</button>
         <button type="button" class="rd-tab-btn" data-tab="audio">聲學與語意 (5 項)</button>
+        <button type="button" class="rd-tab-btn" data-tab="features">全 33 項特徵數值</button>
         <button type="button" class="rd-tab-btn" data-tab="report">診斷處方清單</button>
       </div>
       <div class="rd-tab-pane active" data-pane="overview" id="{root_id}-pane-overview"></div>
       <div class="rd-tab-pane" data-pane="visual" id="{root_id}-pane-visual"></div>
       <div class="rd-tab-pane" data-pane="qc" id="{root_id}-pane-qc"></div>
       <div class="rd-tab-pane" data-pane="audio" id="{root_id}-pane-audio"></div>
+      <div class="rd-tab-pane" data-pane="features" id="{root_id}-pane-features"></div>
       <div class="rd-tab-pane" data-pane="report" id="{root_id}-pane-report"></div>
     </div>
   </div>
+  <div id="{root_id}-tooltip" class="rd-tooltip"></div>
 </div>
 
 <script>
@@ -590,17 +765,27 @@ def build_interactive_html(
   if (!root) return;
 
   const T = Math.max(1, DATA.duration_sec || DATA.sec_scores.length || 1);
+  const D = DATA.num_features || (DATA.raw_series[0] ? DATA.raw_series[0].length : 33);
   const video = document.getElementById(rootId + "-video");
-  const fallbackScrub = document.getElementById(rootId + "-fallback-scrub");
+  const scrubber = document.getElementById(rootId + "-scrubber");
   const playBtn = document.getElementById(rootId + "-play-btn");
   const restartBtn = document.getElementById(rootId + "-restart-btn");
   const timeEl = document.getElementById(rootId + "-time");
   const badgeEl = document.getElementById(rootId + "-badge");
   const adviceEl = document.getElementById(rootId + "-advice");
+  const tooltipEl = document.getElementById(rootId + "-tooltip");
 
   let currentTime = 0;
   let lastAdviceSec = -1;
+  let lastTableSec = -1;
   let rafId = null;
+  let selectedFeatureIdx = 0;
+  let tableModalityFilter = "all";
+  let inspectorChartEntry = null;
+  let inspectorStatsEl = null;
+  let inspectorSelectEl = null;
+  let tableHeaderSecEl = null;
+  let tableBodyEl = null;
   const chartRegistry = [];
 
   function escapeHtml(str) {{
@@ -612,6 +797,22 @@ def build_interactive_html(
       .replace(/'/g, "&#39;");
   }}
 
+  function fmtVal(v) {{
+    const num = Number(v);
+    if (!isFinite(num)) return "--";
+    const av = Math.abs(num);
+    if (av >= 100) return num.toFixed(1);
+    if (av >= 10) return num.toFixed(2);
+    if (av >= 1) return num.toFixed(3);
+    return num.toFixed(4);
+  }}
+
+  function fmtSigned(v, digits) {{
+    const num = Number(v);
+    if (!isFinite(num)) return "--";
+    return (num >= 0 ? "+" : "") + num.toFixed(digits !== undefined ? digits : 2);
+  }}
+
   function getColumn(idx) {{
     return DATA.raw_series.map(row => (row && row[idx] !== undefined ? row[idx] : 0));
   }}
@@ -620,20 +821,56 @@ def build_interactive_html(
     return DATA.z_mat.map(row => (row && row[idx] !== undefined ? row[idx] : 0));
   }}
 
+  function clampSecIdx(tFloat) {{
+    return Math.min(T - 1, Math.max(0, Math.floor(tFloat)));
+  }}
+
   function seekTo(sec, shouldPlay) {{
     const clamped = Math.max(0, Math.min(T, Number(sec) || 0));
     currentTime = clamped;
     if (video) {{
       try {{
-        video.currentTime = Math.min(clamped, isFinite(video.duration) && video.duration > 0 ? video.duration : clamped);
+        const maxVid = isFinite(video.duration) && video.duration > 0 ? video.duration : T;
+        video.currentTime = Math.min(clamped, maxVid);
       }} catch (_e) {{}}
       if (shouldPlay) {{
         video.play().catch(() => {{}});
       }}
-    }} else if (fallbackScrub) {{
-      fallbackScrub.value = String(clamped);
     }}
     updateUI(clamped);
+  }}
+
+  function buildSingleFeatureSeriesCfg(idx, height) {{
+    const spec = DATA.feature_specs[idx] || {{ label: "特徵 #" + idx, modality: "", unit: "" }};
+    const vals = getColumn(idx);
+    const gMean = DATA.good_mean[idx] !== undefined ? DATA.good_mean[idx] : 0;
+    const gStd = DATA.good_std && DATA.good_std[idx] !== undefined ? DATA.good_std[idx] : 0;
+    return {{
+      title: spec.label + (spec.unit ? " (" + spec.unit + ")" : ""),
+      height: height || 135,
+      showPoints: true,
+      featureIndex: idx,
+      band: gStd > 0 ? {{ low: gMean - gStd, high: gMean + gStd, color: "rgba(16, 185, 129, 0.14)" }} : null,
+      series: [{{
+        data: vals,
+        zData: getZColumn(idx),
+        label: spec.label,
+        unit: spec.unit,
+        color: idx >= 28 ? "#22d3ee" : "#38bdf8",
+        width: 2.0,
+      }}],
+      hlines: [{{ y: gMean, label: "優質基準均值", color: "#10b981", dash: [4, 4] }}],
+      legends: [
+        {{ label: "本片數值", color: idx >= 28 ? "#22d3ee" : "#38bdf8" }},
+        {{ label: "優質基準均值", color: "#10b981" }},
+        {{ label: "GOOD ±1 SD", color: "rgba(16, 185, 129, 0.5)" }},
+      ],
+      liveFormatter: (secIdx) => {{
+        const rawV = vals[secIdx] !== undefined ? vals[secIdx] : 0;
+        const zV = DATA.z_mat[secIdx] && DATA.z_mat[secIdx][idx] !== undefined ? DATA.z_mat[secIdx][idx] : 0;
+        return `t=${{secIdx}}s: ${{fmtVal(rawV)}} (基準 ${{fmtVal(gMean)}}, Z=${{fmtSigned(zV, 2)}})`;
+      }},
+    }};
   }}
 
   function createChartCard(parent, cfg) {{
@@ -648,22 +885,29 @@ def build_interactive_html(
     title.textContent = cfg.title;
     head.appendChild(title);
 
-    const legend = document.createElement("div");
-    legend.className = "rd-chart-legend";
-    (cfg.legends || []).forEach(leg => {{
-      const item = document.createElement("span");
-      item.className = "rd-legend-item";
-      const sw = document.createElement("span");
-      sw.className = "rd-swatch";
-      sw.style.background = leg.color;
-      item.appendChild(sw);
-      const txt = document.createElement("span");
-      txt.textContent = leg.label;
-      item.appendChild(txt);
-      legend.appendChild(item);
-    }});
-    head.appendChild(legend);
+    const liveEl = document.createElement("div");
+    liveEl.className = "rd-chart-live";
+    liveEl.textContent = "t=0s";
+    head.appendChild(liveEl);
     card.appendChild(head);
+
+    if (cfg.legends && cfg.legends.length) {{
+      const legend = document.createElement("div");
+      legend.className = "rd-chart-legend";
+      cfg.legends.forEach(leg => {{
+        const item = document.createElement("span");
+        item.className = "rd-legend-item";
+        const sw = document.createElement("span");
+        sw.className = "rd-swatch";
+        sw.style.background = leg.color;
+        item.appendChild(sw);
+        const txt = document.createElement("span");
+        txt.textContent = leg.label;
+        item.appendChild(txt);
+        legend.appendChild(item);
+      }});
+      card.appendChild(legend);
+    }}
 
     const canvas = document.createElement("canvas");
     canvas.className = "rd-canvas";
@@ -671,18 +915,122 @@ def build_interactive_html(
     card.appendChild(canvas);
     parent.appendChild(card);
 
-    const entry = {{ canvas, cfg }};
+    const entry = {{ canvas, cfg, liveEl, titleEl: title, hoverSec: null }};
     chartRegistry.push(entry);
 
-    canvas.addEventListener("click", (ev) => {{
+    function clientXToSec(clientX) {{
       const rect = canvas.getBoundingClientRect();
-      const padL = 46;
+      const padL = 50;
       const padR = 12;
       const plotW = Math.max(10, rect.width - padL - padR);
-      const x = ev.clientX - rect.left;
+      const x = clientX - rect.left;
       const ratio = Math.max(0, Math.min(1, (x - padL) / plotW));
-      seekTo(ratio * T, false);
+      return ratio * T;
+    }}
+
+    let dragging = false;
+
+    canvas.addEventListener("mousedown", (ev) => {{
+      dragging = true;
+      if (video && !video.paused) video.pause();
+      seekTo(clientXToSec(ev.clientX), false);
     }});
+
+    window.addEventListener("mousemove", (ev) => {{
+      if (!dragging) return;
+      seekTo(clientXToSec(ev.clientX), false);
+    }});
+
+    window.addEventListener("mouseup", () => {{
+      dragging = false;
+    }});
+
+    canvas.addEventListener("mousemove", (ev) => {{
+      const rect = canvas.getBoundingClientRect();
+      const padL = 50;
+      const padR = 12;
+      const x = ev.clientX - rect.left;
+      if (x < padL || x > rect.width - padR) {{
+        entry.hoverSec = null;
+        hideTooltip();
+        drawChart(entry);
+        return;
+      }}
+      const hoverT = clientXToSec(ev.clientX);
+      entry.hoverSec = hoverT;
+      drawChart(entry);
+      showTooltip(entry, ev.clientX, ev.clientY, hoverT);
+    }});
+
+    canvas.addEventListener("mouseleave", () => {{
+      entry.hoverSec = null;
+      hideTooltip();
+      drawChart(entry);
+    }});
+
+    return entry;
+  }}
+
+  function showTooltip(entry, clientX, clientY, hoverT) {{
+    const secIdx = clampSecIdx(hoverT);
+    const cfg = entry.cfg;
+    const rows = [];
+
+    if (cfg.bars && cfg.bars.data) {{
+      const bVal = cfg.bars.data[secIdx] !== undefined ? cfg.bars.data[secIdx] : 0;
+      rows.push({{
+        color: "#10b981",
+        label: cfg.bars.label || "風險分數",
+        val: fmtVal(bVal),
+      }});
+    }}
+
+    (cfg.series || []).forEach(s => {{
+      const v = s.data && s.data[secIdx] !== undefined ? s.data[secIdx] : 0;
+      let valStr = fmtVal(v) + (s.unit ? " " + s.unit : "");
+      if (s.zData && s.zData[secIdx] !== undefined) {{
+        valStr += ` (Z=${{fmtSigned(s.zData[secIdx], 2)}})`;
+      }}
+      rows.push({{
+        color: s.color || "#38bdf8",
+        label: s.label || "數值",
+        val: valStr,
+      }});
+    }});
+
+    (cfg.hlines || []).forEach(h => {{
+      if (h.label) {{
+        rows.push({{
+          color: h.color || "#10b981",
+          label: h.label,
+          val: fmtVal(h.y),
+        }});
+      }}
+    }});
+
+    const inBroll = DATA.schedule.some(([s, e]) => secIdx >= s && secIdx < e);
+    const brollNote = inBroll ? ' <span style="color:#f59e0b">[B-Roll 建議]</span>' : "";
+
+    tooltipEl.innerHTML =
+      `<div class="rd-tooltip-head">第 ${{secIdx}} 秒 (${{hoverT.toFixed(1)}}s)${{brollNote}}</div>` +
+      rows.map(r => (
+        `<div class="rd-tooltip-row">` +
+        `<span class="rd-tooltip-lbl"><span class="rd-swatch" style="background:${{r.color}}"></span>${{escapeHtml(r.label)}}</span>` +
+        `<span class="rd-tooltip-val">${{escapeHtml(r.val)}}</span>` +
+        `</div>`
+      )).join("");
+
+    tooltipEl.style.display = "block";
+    const tipW = tooltipEl.offsetWidth || 220;
+    const tipH = tooltipEl.offsetHeight || 90;
+    const left = Math.min(window.innerWidth - tipW - 12, clientX + 14);
+    const top = Math.max(8, clientY - tipH - 10);
+    tooltipEl.style.left = Math.max(8, left) + "px";
+    tooltipEl.style.top = top + "px";
+  }}
+
+  function hideTooltip() {{
+    tooltipEl.style.display = "none";
   }}
 
   function drawChart(entry) {{
@@ -704,17 +1052,19 @@ def build_interactive_html(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    const padL = 46, padR = 12, padT = 10, padB = 22;
+    const padL = 50, padR = 12, padT = 10, padB = 22;
     const plotW = Math.max(20, cssW - padL - padR);
     const plotH = Math.max(20, cssH - padT - padB);
 
-    // Gather all Y values for bounds
     let allVals = [];
     (cfg.series || []).forEach(s => {{
-      allVals = allVals.concat(s.data || []);
+      if (s.data && s.data.length) allVals.push(...s.data);
     }});
-    if (cfg.bars) allVals = allVals.concat(cfg.bars.data || []);
+    if (cfg.bars && cfg.bars.data && cfg.bars.data.length) allVals.push(...cfg.bars.data);
     if (cfg.hlines) cfg.hlines.forEach(h => allVals.push(h.y));
+    if (cfg.band) {{
+      allVals.push(cfg.band.low, cfg.band.high);
+    }}
 
     let yMin = cfg.yMin !== undefined ? cfg.yMin : Math.min(...allVals);
     let yMax = cfg.yMax !== undefined ? cfg.yMax : Math.max(...allVals);
@@ -737,6 +1087,14 @@ def build_interactive_html(
     ctx.fillStyle = "#1e293b";
     ctx.fillRect(padL, padT, plotW, plotH);
 
+    // Optional GOOD-tier ±1 SD reference band
+    if (cfg.band) {{
+      const yTopBand = yToPx(cfg.band.high);
+      const yBotBand = yToPx(cfg.band.low);
+      ctx.fillStyle = cfg.band.color || "rgba(16, 185, 129, 0.14)";
+      ctx.fillRect(padL, Math.min(yTopBand, yBotBand), plotW, Math.abs(yBotBand - yTopBand));
+    }}
+
     // B-Roll spans
     DATA.schedule.forEach(([s, e]) => {{
       const x1 = xToPx(s);
@@ -745,7 +1103,7 @@ def build_interactive_html(
       ctx.fillRect(x1, padT, Math.max(2, x2 - x1), plotH);
     }});
 
-    // Grid lines
+    // Horizontal grid & Y axis ticks
     ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
@@ -761,7 +1119,7 @@ def build_interactive_html(
       ctx.font = "10px monospace";
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
-      const labelNum = Math.abs(yVal) >= 10 ? yVal.toFixed(1) : yVal.toFixed(2);
+      const labelNum = Math.abs(yVal) >= 100 ? yVal.toFixed(0) : (Math.abs(yVal) >= 10 ? yVal.toFixed(1) : yVal.toFixed(2));
       ctx.fillText(labelNum, padL - 5, py);
     }}
     ctx.setLineDash([]);
@@ -836,6 +1194,17 @@ def build_interactive_html(
         else ctx.lineTo(px, py);
       }});
       ctx.stroke();
+
+      if (cfg.showPoints && T <= 120) {{
+        ctx.fillStyle = s.color || "#38bdf8";
+        vals.forEach((v, i) => {{
+          const px = xToPx(i + 0.5);
+          const py = yToPx(v);
+          ctx.beginPath();
+          ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }});
+      }}
       ctx.restore();
     }});
 
@@ -844,7 +1213,21 @@ def build_interactive_html(
     ctx.lineWidth = 1;
     ctx.strokeRect(padL, padT, plotW, plotH);
 
-    // Yellow synchronized playhead
+    // Hover crosshair
+    if (entry.hoverSec !== null) {{
+      const hoverPx = xToPx(entry.hoverSec);
+      ctx.save();
+      ctx.strokeStyle = "rgba(226, 232, 240, 0.7)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(hoverPx, padT);
+      ctx.lineTo(hoverPx, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+    }}
+
+    // Yellow synchronized playhead + highlighted point marker
     const cursorPx = xToPx(currentTime);
     ctx.save();
     ctx.strokeStyle = "#facc15";
@@ -853,10 +1236,36 @@ def build_interactive_html(
     ctx.moveTo(cursorPx, padT);
     ctx.lineTo(cursorPx, padT + plotH);
     ctx.stroke();
+
+    const curSecIdx = clampSecIdx(currentTime);
+    (cfg.series || []).forEach(s => {{
+      if (s.data && s.data[curSecIdx] !== undefined) {{
+        const dotX = xToPx(curSecIdx + 0.5);
+        const dotY = yToPx(s.data[curSecIdx]);
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(dotX, dotY, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+    }});
     ctx.restore();
   }}
 
+  function updateVisibleChartLiveHeaders(secIdx) {{
+    chartRegistry.forEach(entry => {{
+      const pane = entry.canvas.closest(".rd-tab-pane");
+      if (!pane || !pane.classList.contains("active")) return;
+      if (entry.cfg.liveFormatter) {{
+        entry.liveEl.textContent = entry.cfg.liveFormatter(secIdx);
+      }} else {{
+        entry.liveEl.textContent = `t=${{secIdx}}s`;
+      }}
+    }});
+  }}
+
   function redrawVisibleCharts() {{
+    const secIdx = clampSecIdx(currentTime);
+    updateVisibleChartLiveHeaders(secIdx);
     chartRegistry.forEach(entry => {{
       const pane = entry.canvas.closest(".rd-tab-pane");
       if (pane && pane.classList.contains("active")) {{
@@ -873,53 +1282,65 @@ def build_interactive_html(
 
     createChartCard(stack, {{
       title: "1. 綜合表現評分 S(t) 與 B-Roll 切鏡建議區間",
-      height: 155,
+      height: 150,
       belowThreshold: DATA.threshold,
-      series: [{{ data: DATA.sec_scores, color: "#38bdf8", width: 2.2 }}],
-      hlines: [{{ y: DATA.threshold, color: "#f43f5e", dash: [5, 4] }}],
+      series: [{{ data: DATA.sec_scores, label: "綜合評分 S(t)", unit: "", color: "#38bdf8", width: 2.2 }}],
+      hlines: [{{ y: DATA.threshold, label: "切鏡門檻", color: "#f43f5e", dash: [5, 4] }}],
       legends: [
         {{ label: "綜合評分 S(t)", color: "#38bdf8" }},
         {{ label: "切鏡門檻 (" + DATA.threshold.toFixed(2) + ")", color: "#f43f5e" }},
         {{ label: "B-Roll 建議區間", color: "#f59e0b" }},
       ],
+      liveFormatter: (secIdx) => {{
+        const sVal = DATA.sec_scores[secIdx] !== undefined ? DATA.sec_scores[secIdx] : 0;
+        return `t=${{secIdx}}s: S(t)=${{fmtSigned(sVal, 3)}} (門檻 ${{DATA.threshold.toFixed(2)}})`;
+      }},
     }});
 
     createChartCard(stack, {{
       title: "2. 多模態 Transformer 逐秒風險分數",
-      height: 130,
+      height: 125,
       yMin: 0,
       yMax: 1,
-      bars: {{ data: DATA.frame_risks, color: "rgba(16, 185, 129, 0.88)" }},
+      bars: {{ data: DATA.frame_risks, label: "Transformer 風險", color: "rgba(16, 185, 129, 0.88)" }},
       legends: [{{ label: "逐秒風險分數", color: "#10b981" }}],
+      liveFormatter: (secIdx) => {{
+        const rVal = DATA.frame_risks[secIdx] !== undefined ? DATA.frame_risks[secIdx] : 0;
+        return `t=${{secIdx}}s: 風險=${{rVal.toFixed(3)}}`;
+      }},
     }});
 
     createChartCard(stack, {{
       title: "3. 視覺光影核心指標（相對於優質基準 Z-score）",
-      height: 145,
+      height: 140,
       series: [
-        {{ data: getZColumn(1), color: "#fbbf24" }},
-        {{ data: getZColumn(0), color: "#f472b6" }},
-        {{ data: getZColumn(5), color: "#fb923c" }},
-        {{ data: getZColumn(6), color: "#34d399" }},
+        {{ data: getZColumn(1), label: DATA.feature_specs[1].label, unit: "Z", color: "#fbbf24" }},
+        {{ data: getZColumn(0), label: DATA.feature_specs[0].label, unit: "Z", color: "#f472b6" }},
+        {{ data: getZColumn(5), label: DATA.feature_specs[5].label, unit: "Z", color: "#fb923c" }},
+        {{ data: getZColumn(6), label: DATA.feature_specs[6].label, unit: "Z", color: "#34d399" }},
       ],
-      hlines: [{{ y: -1.0, color: "#64748b", dash: [3, 3] }}],
+      hlines: [{{ y: -1.0, label: "待加強門檻 (-1.0)", color: "#64748b", dash: [3, 3] }}],
       legends: [
         {{ label: DATA.feature_specs[1].label, color: "#fbbf24" }},
         {{ label: DATA.feature_specs[0].label, color: "#f472b6" }},
         {{ label: DATA.feature_specs[5].label, color: "#fb923c" }},
         {{ label: DATA.feature_specs[6].label, color: "#34d399" }},
       ],
+      liveFormatter: (secIdx) => {{
+        const z = DATA.z_mat[secIdx] || [];
+        return `t=${{secIdx}}s: 亮度Z=${{fmtSigned(z[1], 2)}} | 色彩Z=${{fmtSigned(z[0], 2)}} | 氣色Z=${{fmtSigned(z[5], 2)}}`;
+      }},
     }});
 
     createChartCard(stack, {{
       title: "4. 臉部 5 大解剖區域微表情動態強度（平均 dT）",
-      height: 145,
+      height: 140,
       series: [
-        {{ data: getColumn(10), color: "#60a5fa" }},
-        {{ data: getColumn(14), color: "#34d399" }},
-        {{ data: getColumn(18), color: "#f472b6" }},
-        {{ data: getColumn(22), color: "#fbbf24" }},
-        {{ data: getColumn(26), color: "#f87171" }},
+        {{ data: getColumn(10), zData: getZColumn(10), label: "眉額區平均 dT", unit: "", color: "#60a5fa" }},
+        {{ data: getColumn(14), zData: getZColumn(14), label: "眼周區平均 dT", unit: "", color: "#34d399" }},
+        {{ data: getColumn(18), zData: getZColumn(18), label: "鼻唇溝平均 dT", unit: "", color: "#f472b6" }},
+        {{ data: getColumn(22), zData: getZColumn(22), label: "口周區平均 dT", unit: "", color: "#fbbf24" }},
+        {{ data: getColumn(26), zData: getZColumn(26), label: "全臉整體 dT", unit: "", color: "#f87171" }},
       ],
       legends: [
         {{ label: "眉額區", color: "#60a5fa" }},
@@ -928,6 +1349,10 @@ def build_interactive_html(
         {{ label: "口周區", color: "#fbbf24" }},
         {{ label: "全臉整體", color: "#f87171" }},
       ],
+      liveFormatter: (secIdx) => {{
+        const row = DATA.raw_series[secIdx] || [];
+        return `t=${{secIdx}}s: 眉=${{fmtVal(row[10])}} | 眼=${{fmtVal(row[14])}} | 口=${{fmtVal(row[22])}} | 全臉=${{fmtVal(row[26])}}`;
+      }},
     }});
   }}
 
@@ -938,17 +1363,7 @@ def build_interactive_html(
     pane.appendChild(grid);
 
     for (let j = 0; j < 8; j++) {{
-      const spec = DATA.feature_specs[j];
-      createChartCard(grid, {{
-        title: spec.label + " (" + spec.unit + ")",
-        height: 135,
-        series: [{{ data: getColumn(j), color: "#38bdf8", width: 1.8 }}],
-        hlines: [{{ y: DATA.good_mean[j], color: "#10b981", dash: [4, 4] }}],
-        legends: [
-          {{ label: "本片數值", color: "#38bdf8" }},
-          {{ label: "優質基準", color: "#10b981" }},
-        ],
-      }});
+      createChartCard(grid, buildSingleFeatureSeriesCfg(j, 130));
     }}
   }}
 
@@ -970,10 +1385,10 @@ def build_interactive_html(
         title,
         height: 122,
         series: [
-          {{ data: getColumn(base + 0), color: "#38bdf8", width: 1.7 }},
-          {{ data: getColumn(base + 1), color: "#818cf8", width: 1.3, dash: [4, 3] }},
-          {{ data: getColumn(base + 2), color: "#34d399", width: 1.7 }},
-          {{ data: getColumn(base + 3), color: "#fbbf24", width: 1.3, dash: [4, 3] }},
+          {{ data: getColumn(base + 0), zData: getZColumn(base + 0), label: "平均 |μ|", unit: "", color: "#38bdf8", width: 1.7 }},
+          {{ data: getColumn(base + 1), zData: getZColumn(base + 1), label: "峰值 P90 |μ|", unit: "", color: "#818cf8", width: 1.3, dash: [4, 3] }},
+          {{ data: getColumn(base + 2), zData: getZColumn(base + 2), label: "平均動態 dT", unit: "", color: "#34d399", width: 1.7 }},
+          {{ data: getColumn(base + 3), zData: getZColumn(base + 3), label: "峰值動態 P90", unit: "", color: "#fbbf24", width: 1.3, dash: [4, 3] }},
         ],
         legends: [
           {{ label: "平均 |μ|", color: "#38bdf8" }},
@@ -981,6 +1396,10 @@ def build_interactive_html(
           {{ label: "平均動態 dT", color: "#34d399" }},
           {{ label: "峰值動態 P90", color: "#fbbf24" }},
         ],
+        liveFormatter: (secIdx) => {{
+          const r = DATA.raw_series[secIdx] || [];
+          return `t=${{secIdx}}s: |μ|=${{fmtVal(r[base])}} (P90 ${{fmtVal(r[base + 1])}}) | dT=${{fmtVal(r[base + 2])}}`;
+        }},
       }});
     }});
   }}
@@ -992,19 +1411,189 @@ def build_interactive_html(
     pane.appendChild(stack);
 
     for (let offset = 0; offset < 5; offset++) {{
-      const j = 28 + offset;
-      const spec = DATA.feature_specs[j];
-      createChartCard(stack, {{
-        title: spec.label + " (" + spec.unit + ")",
-        height: 122,
-        series: [{{ data: getColumn(j), color: "#22d3ee", width: 1.8 }}],
-        hlines: [{{ y: DATA.good_mean[j], color: "#10b981", dash: [4, 4] }}],
-        legends: [
-          {{ label: "本片數值", color: "#22d3ee" }},
-          {{ label: "優質基準", color: "#10b981" }},
-        ],
+      createChartCard(stack, buildSingleFeatureSeriesCfg(28 + offset, 122));
+    }}
+  }}
+
+  function refreshInspectorSelection(idx) {{
+    selectedFeatureIdx = Math.max(0, Math.min(D - 1, Number(idx) || 0));
+    if (inspectorSelectEl) inspectorSelectEl.value = String(selectedFeatureIdx);
+
+    if (inspectorChartEntry) {{
+      const newCfg = buildSingleFeatureSeriesCfg(selectedFeatureIdx, 205);
+      inspectorChartEntry.cfg = newCfg;
+      inspectorChartEntry.titleEl.textContent = `時間線放大檢視：${{newCfg.title}}`;
+      const secIdx = clampSecIdx(currentTime);
+      inspectorChartEntry.liveEl.textContent = newCfg.liveFormatter(secIdx);
+      drawChart(inspectorChartEntry);
+    }}
+
+    if (inspectorStatsEl) {{
+      const vals = getColumn(selectedFeatureIdx);
+      const minV = Math.min(...vals);
+      const maxV = Math.max(...vals);
+      const avgV = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
+      const gMean = DATA.good_mean[selectedFeatureIdx] || 0;
+      const gStd = DATA.good_std ? (DATA.good_std[selectedFeatureIdx] || 0) : 0;
+      const spec = DATA.feature_specs[selectedFeatureIdx] || {{ modality: "", unit: "" }};
+      inspectorStatsEl.innerHTML =
+        `<span class="rd-stat-pill">模態: <strong>${{escapeHtml(spec.modality)}}</strong></span>` +
+        `<span class="rd-stat-pill">本片最小: <strong>${{fmtVal(minV)}}</strong></span>` +
+        `<span class="rd-stat-pill">本片平均: <strong>${{fmtVal(avgV)}}</strong></span>` +
+        `<span class="rd-stat-pill">本片最大: <strong>${{fmtVal(maxV)}}</strong></span>` +
+        `<span class="rd-stat-pill">GOOD 基準: <strong>${{fmtVal(gMean)}} ± ${{fmtVal(gStd)}}</strong></span>`;
+    }}
+
+    if (tableBodyEl) {{
+      tableBodyEl.querySelectorAll("tr").forEach(tr => {{
+        tr.classList.toggle("selected-row", Number(tr.getAttribute("data-feat-idx")) === selectedFeatureIdx);
       }});
     }}
+  }}
+
+  function renderFeatureTable(secIdx) {{
+    if (!tableBodyEl) return;
+    if (tableHeaderSecEl) {{
+      tableHeaderSecEl.textContent = `第 ${{secIdx}} 秒全特徵數值清單（點擊任一列可於上方放大檢視時間線）`;
+    }}
+
+    const rawRow = DATA.raw_series[secIdx] || [];
+    const zRow = DATA.z_mat[secIdx] || [];
+    const rowsHtml = [];
+
+    for (let j = 0; j < D; j++) {{
+      const spec = DATA.feature_specs[j] || {{ label: "特徵 " + j, modality: "", unit: "" }};
+      if (tableModalityFilter !== "all" && spec.modality !== tableModalityFilter) {{
+        continue;
+      }}
+      const val = rawRow[j] !== undefined ? rawRow[j] : 0;
+      const zVal = zRow[j] !== undefined ? zRow[j] : 0;
+      const gMean = DATA.good_mean[j] !== undefined ? DATA.good_mean[j] : 0;
+      const gStd = DATA.good_std && DATA.good_std[j] !== undefined ? DATA.good_std[j] : 0;
+      const isLow = zVal < DATA.feat_threshold;
+      const zCls = isLow ? "rd-z-bad" : (zVal < 0 ? "rd-z-warn" : "rd-z-ok");
+      const statusTxt = isLow ? "待加強" : "達標";
+      const selCls = j === selectedFeatureIdx ? "selected-row" : "";
+
+      rowsHtml.push(
+        `<tr data-feat-idx="${{j}}" class="${{selCls}}">` +
+        `<td class="rd-mono">${{j + 1}}</td>` +
+        `<td><strong>${{escapeHtml(spec.label)}}</strong></td>` +
+        `<td>${{escapeHtml(spec.modality)}}</td>` +
+        `<td class="rd-mono"><strong>${{fmtVal(val)}}</strong></td>` +
+        `<td>${{escapeHtml(spec.unit)}}</td>` +
+        `<td class="rd-mono">${{fmtVal(gMean)}} ± ${{fmtVal(gStd)}}</td>` +
+        `<td class="rd-mono ${{zCls}}">${{fmtSigned(zVal, 2)}}</td>` +
+        `<td class="${{isLow ? "rd-z-bad" : "rd-z-ok"}}">${{statusTxt}}</td>` +
+        `</tr>`
+      );
+    }}
+
+    tableBodyEl.innerHTML = rowsHtml.join("");
+    tableBodyEl.querySelectorAll("tr").forEach(tr => {{
+      tr.addEventListener("click", () => {{
+        const idx = Number(tr.getAttribute("data-feat-idx"));
+        refreshInspectorSelection(idx);
+      }});
+    }});
+  }}
+
+  function buildFeaturesTab() {{
+    const pane = document.getElementById(rootId + "-pane-features");
+    const stack = document.createElement("div");
+    stack.className = "rd-chart-stack";
+    pane.appendChild(stack);
+
+    // 1. Selector & summary bar
+    const bar = document.createElement("div");
+    bar.className = "rd-inspector-bar";
+
+    const selLabel = document.createElement("span");
+    selLabel.style.fontSize = "12.5px";
+    selLabel.style.fontWeight = "700";
+    selLabel.textContent = "選擇要放大檢視的特徵：";
+    bar.appendChild(selLabel);
+
+    const selectEl = document.createElement("select");
+    selectEl.className = "rd-select";
+    const modGroups = [
+      ["視覺光影 (8 項)", 0, 8],
+      ["臉部微表情 (20 項)", 8, 28],
+      ["聲學與語意 (5 項)", 28, D],
+    ];
+    modGroups.forEach(([gLabel, start, end]) => {{
+      const og = document.createElement("optgroup");
+      og.label = gLabel;
+      for (let j = start; j < Math.min(end, D); j++) {{
+        const spec = DATA.feature_specs[j] || {{ label: "特徵 " + j }};
+        const opt = document.createElement("option");
+        opt.value = String(j);
+        opt.textContent = `${{j + 1}}. ${{spec.label}}`;
+        og.appendChild(opt);
+      }}
+      selectEl.appendChild(og);
+    }});
+    selectEl.addEventListener("change", () => refreshInspectorSelection(Number(selectEl.value)));
+    bar.appendChild(selectEl);
+    inspectorSelectEl = selectEl;
+
+    const statsEl = document.createElement("div");
+    statsEl.className = "rd-stat-pills";
+    bar.appendChild(statsEl);
+    inspectorStatsEl = statsEl;
+    stack.appendChild(bar);
+
+    // 2. Single-feature zoomed timeline chart
+    inspectorChartEntry = createChartCard(stack, buildSingleFeatureSeriesCfg(0, 205));
+
+    // 3. Modality filter row & live 33-feature table
+    const filterRow = document.createElement("div");
+    filterRow.className = "rd-filter-row";
+
+    const hdrEl = document.createElement("div");
+    hdrEl.className = "rd-sec-heading";
+    hdrEl.style.margin = "0";
+    hdrEl.textContent = "第 0 秒全特徵數值清單（點擊任一列可於上方放大檢視時間線）";
+    filterRow.appendChild(hdrEl);
+    tableHeaderSecEl = hdrEl;
+
+    const btnGroup = document.createElement("div");
+    btnGroup.className = "rd-filter-btns";
+    [
+      ["all", "全部 33 項"],
+      ["視覺光影", "視覺光影"],
+      ["臉部微表情", "臉部微表情"],
+      ["聲學與語意", "聲學與語意"],
+    ].forEach(([key, label]) => {{
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "rd-filter-btn" + (key === "all" ? " active" : "");
+      btn.textContent = label;
+      btn.addEventListener("click", () => {{
+        tableModalityFilter = key;
+        btnGroup.querySelectorAll(".rd-filter-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderFeatureTable(clampSecIdx(currentTime));
+      }});
+      btnGroup.appendChild(btn);
+    }});
+    filterRow.appendChild(btnGroup);
+    stack.appendChild(filterRow);
+
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "rd-table-wrap";
+    const table = document.createElement("table");
+    table.className = "rd-table";
+    table.innerHTML =
+      "<thead><tr>" +
+      "<th>#</th><th>特徵名稱</th><th>模態</th><th>當前數值</th><th>單位</th><th>優質基準 (mean ± SD)</th><th>Z-score</th><th>狀態</th>" +
+      "</tr></thead><tbody></tbody>";
+    tableWrap.appendChild(table);
+    stack.appendChild(tableWrap);
+    tableBodyEl = table.querySelector("tbody");
+
+    refreshInspectorSelection(0);
+    renderFeatureTable(0);
   }}
 
   function buildReportTab() {{
@@ -1022,7 +1611,7 @@ def build_interactive_html(
       const card = document.createElement("div");
       card.className = "rd-card";
       card.innerHTML = DATA.global_issues.map((g, idx) => (
-        `<div class="rd-issue-line"><strong>${{idx + 1}}. [${{escapeHtml(g.modality)}}] ${{escapeHtml(g.feature_label)}}</strong> (平均 Z=${{g.z_score >= 0 ? "+" : ""}}${{g.z_score.toFixed(2)}}，影響 ${{(g.affected_ratio * 100).toFixed(0)}}% 時長)<br/>` +
+        `<div class="rd-issue-line"><strong>${{idx + 1}}. [${{escapeHtml(g.modality)}}] ${{escapeHtml(g.feature_label)}}</strong> (平均 Z=${{fmtSigned(g.z_score, 2)}}，影響 ${{(g.affected_ratio * 100).toFixed(0)}}% 時長)<br/>` +
         `• 問題：${{escapeHtml(g.issue)}}<br/>• 建議：${{escapeHtml(g.suggestion)}}</div>`
       )).join("");
       wrap.appendChild(card);
@@ -1076,31 +1665,12 @@ def build_interactive_html(
         (seg.issues || []).forEach((it, iIdx) => {{
           const line = document.createElement("div");
           line.className = "rd-issue-line";
-          line.textContent = `(${{iIdx + 1}}) [${{it.modality}}] ${{it.feature_label}} (Z=${{it.z_score >= 0 ? "+" : ""}}${{it.z_score.toFixed(2)}})：${{it.issue}} → ${{it.suggestion}}`;
+          line.textContent = `(${{iIdx + 1}}) [${{it.modality}}] ${{it.feature_label}} (Z=${{fmtSigned(it.z_score, 2)}})：${{it.issue}} → ${{it.suggestion}}`;
           card.appendChild(line);
         }});
 
         wrap.appendChild(card);
       }});
-    }}
-
-    // 3. Concat AI Editing Guide Summary (if generated)
-    if (DATA.concat_summary) {{
-      const cs = DATA.concat_summary;
-      const h3 = document.createElement("div");
-      h3.className = "rd-sec-heading";
-      h3.textContent = "三、Concat AI 後製剪輯指引摘要";
-      wrap.appendChild(h3);
-
-      const cCard = document.createElement("div");
-      cCard.className = "rd-card";
-      const anchorsTxt = (cs.keep_aroll_anchors || [])
-        .map(a => `${{a.start_sec}}-${{a.end_sec}}s`)
-        .join(", ") || "無";
-      cCard.innerHTML =
-        `<div class="rd-issue-line">• 全片調色建議：<strong>${{cs.video_grade_recommended ? "建議調整" : "維持原貌"}}</strong> ｜ 全片音訊增強：<strong>${{cs.audio_mastering_recommended ? "建議調整" : "維持原貌"}}</strong></div>` +
-        `<div class="rd-issue-line">• 時間軸剪輯動作：<strong>${{cs.timeline_action_count}} 項</strong> ｜ 建議保留 A-Roll 亮點段：<strong>${{escapeHtml(anchorsTxt)}}</strong></div>`;
-      wrap.appendChild(cCard);
     }}
 
     pane.appendChild(wrap);
@@ -1115,15 +1685,15 @@ def build_interactive_html(
     const lowComp = sVal < DATA.threshold;
 
     if (inBroll) {{
-      badgeEl.textContent = `第 ${{secIdx}} 秒 | 綜合評分 ${{sVal >= 0 ? "+" : ""}}${{sVal.toFixed(3)}} | ★ 建議切入 B-Roll`;
+      badgeEl.textContent = `第 ${{secIdx}} 秒 | 綜合評分 ${{fmtSigned(sVal, 3)}} | ★ 建議切入 B-Roll`;
       badgeEl.style.background = "#78350f";
       badgeEl.style.color = "#fde68a";
     }} else if (lowComp) {{
-      badgeEl.textContent = `第 ${{secIdx}} 秒 | 綜合評分 ${{sVal >= 0 ? "+" : ""}}${{sVal.toFixed(3)}} (< ${{DATA.threshold.toFixed(2)}}) | ▲ 綜合評分過低`;
+      badgeEl.textContent = `第 ${{secIdx}} 秒 | 綜合評分 ${{fmtSigned(sVal, 3)}} (< ${{DATA.threshold.toFixed(2)}}) | ▲ 綜合評分過低`;
       badgeEl.style.background = "#7f1d1d";
       badgeEl.style.color = "#fecaca";
     }} else {{
-      badgeEl.textContent = `第 ${{secIdx}} 秒 | 綜合評分 ${{sVal >= 0 ? "+" : ""}}${{sVal.toFixed(3)}} | 表現正常`;
+      badgeEl.textContent = `第 ${{secIdx}} 秒 | 綜合評分 ${{fmtSigned(sVal, 3)}} | 表現正常`;
       badgeEl.style.background = "#0f172a";
       badgeEl.style.color = "#38bdf8";
     }}
@@ -1143,7 +1713,7 @@ def build_interactive_html(
       lines.push(`【此秒需調整項目（共 ${{localIssues.length}} 項）】`);
       localIssues.forEach((it, idx) => {{
         lines.push(
-          ` ${{idx + 1}}. [${{it.modality}}] ${{it.feature_label}} (Z=${{it.z_score >= 0 ? "+" : ""}}${{it.z_score.toFixed(2)}})\n` +
+          ` ${{idx + 1}}. [${{it.modality}}] ${{it.feature_label}} (Z=${{fmtSigned(it.z_score, 2)}})\n` +
           `    問題：${{it.issue}}\n    建議：${{it.suggestion}}`
         );
       }});
@@ -1154,7 +1724,7 @@ def build_interactive_html(
     if (globalIssues.length) {{
       lines.push("\\n【全片通用提醒】");
       globalIssues.forEach(it => {{
-        lines.push(` • ${{it.feature_label}} (Z=${{it.z_score >= 0 ? "+" : ""}}${{it.z_score.toFixed(2)}})：${{it.suggestion}}`);
+        lines.push(` • ${{it.feature_label}} (Z=${{fmtSigned(it.z_score, 2)}})：${{it.suggestion}}`);
       }});
     }}
 
@@ -1163,9 +1733,16 @@ def build_interactive_html(
 
   function updateUI(secFloat) {{
     currentTime = Math.max(0, Math.min(T, secFloat));
+    if (scrubber) {{
+      scrubber.value = String(currentTime);
+    }}
     timeEl.textContent = currentTime.toFixed(1).padStart(4, "0") + "s / " + T.toFixed(1).padStart(4, "0") + "s";
-    const secIdx = Math.min(T - 1, Math.max(0, Math.floor(currentTime)));
+    const secIdx = clampSecIdx(currentTime);
     updateAdvice(secIdx);
+    if (secIdx !== lastTableSec) {{
+      lastTableSec = secIdx;
+      renderFeatureTable(secIdx);
+    }}
     redrawVisibleCharts();
   }}
 
@@ -1217,6 +1794,32 @@ def build_interactive_html(
     }});
   }}
 
+  if (scrubber) {{
+    scrubber.addEventListener("input", () => {{
+      if (video && !video.paused) video.pause();
+      seekTo(Number(scrubber.value) || 0, false);
+    }});
+  }}
+
+  // Keyboard shortcuts when dashboard container has focus
+  root.addEventListener("keydown", (ev) => {{
+    const tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : "";
+    if (tag === "select" || tag === "input" || tag === "textarea") return;
+    if (ev.key === "ArrowLeft") {{
+      ev.preventDefault();
+      if (video) video.pause();
+      seekTo(currentTime - 1, false);
+    }} else if (ev.key === "ArrowRight") {{
+      ev.preventDefault();
+      if (video) video.pause();
+      seekTo(currentTime + 1, false);
+    }} else if (ev.key === " " && video) {{
+      ev.preventDefault();
+      if (video.paused || video.ended) video.play().catch(() => {{}});
+      else video.pause();
+    }}
+  }});
+
   if (video) {{
     video.addEventListener("play", () => {{
       if (rafId === null) rafId = window.requestAnimationFrame(syncLoop);
@@ -1230,17 +1833,16 @@ def build_interactive_html(
     }});
     video.addEventListener("timeupdate", () => updateUI(video.currentTime));
     video.addEventListener("seeked", () => updateUI(video.currentTime));
-  }} else if (fallbackScrub) {{
-    fallbackScrub.addEventListener("input", () => updateUI(Number(fallbackScrub.value) || 0));
   }}
 
   window.addEventListener("resize", redrawVisibleCharts);
 
-  // Initialize panes and initial state
+  // Initialize all 6 panes and initial state
   buildOverviewTab();
   buildVisualTab();
   buildQcTab();
   buildAudioTab();
+  buildFeaturesTab();
   buildReportTab();
   updateUI(0);
 }})({json.dumps(root_id)}, {payload_json});
