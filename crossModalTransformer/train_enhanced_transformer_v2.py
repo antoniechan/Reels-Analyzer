@@ -368,6 +368,7 @@ class EnhancedReelsTransformer(nn.Module):
         face_valid: torch.Tensor,
         mask: torch.Tensor,
         global_feats: torch.Tensor = None,
+        return_attn: bool = False,
     ):
         x_vis = x_series[:, :, : self.vis_dim]
         x_geom = x_series[:, :, self.vis_dim : self.vis_dim + self.geom_dim]
@@ -440,6 +441,8 @@ class EnhancedReelsTransformer(nn.Module):
         logits = self.cls_head(h_final)
         ord_logits = self.ord_head(h_final) if self.ord_head is not None else None
         aux_q = self.aux_reg_head(h_final).squeeze(-1)
+        if return_attn:
+            return logits, ord_logits, aux_q, attn_w.squeeze(-1)
         return logits, ord_logits, aux_q
 
 
@@ -498,6 +501,7 @@ def train_enhanced_on_split(
     )
     val_batches = make_enhanced_batches(va_samples, batch_size=64, shuffle=False, augment=False)
 
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = EnhancedReelsTransformer(
         vis_dim=vis_dim,
         geom_dim=geom_dim,
@@ -509,8 +513,8 @@ def train_enhanced_on_split(
         num_layers=2,
         dim_feedforward=128,
         dropout=dropout,
-    )
-    ema_model = copy.deepcopy(model)
+    ).to(device)
+    ema_model = copy.deepcopy(model).to(device)
 
     ce_loss_fn = nn.CrossEntropyLoss(label_smoothing=0.05)
     bce_loss_fn = nn.BCEWithLogitsLoss()
@@ -540,6 +544,12 @@ def train_enhanced_on_split(
         for padded_s, padded_fv, gfeats, mask, labels, q_tgts in make_enhanced_batches(
             tr_samples, batch_size=64, shuffle=True, rng=rng, augment=True
         ):
+            padded_s = padded_s.to(device)
+            padded_fv = padded_fv.to(device)
+            gfeats = gfeats.to(device)
+            mask = mask.to(device)
+            labels = labels.to(device)
+            q_tgts = q_tgts.to(device)
             optimizer.zero_grad()
             logits, ord_logits, aux_q = model(padded_s, padded_fv, mask, gfeats)
             loss = ce_loss_fn(logits, labels)
@@ -560,15 +570,20 @@ def train_enhanced_on_split(
         probs_list, labels_list = [], []
         with torch.no_grad():
             for padded_s, padded_fv, gfeats, mask, labels, _ in val_batches:
+                padded_s = padded_s.to(device)
+                padded_fv = padded_fv.to(device)
+                gfeats = gfeats.to(device)
+                mask = mask.to(device)
+                labels = labels.to(device)
                 logits, ord_logits, _ = ema_model(padded_s, padded_fv, mask, gfeats)
                 v_loss += ce_loss_fn(logits, labels).item() * len(labels)
                 v_total += len(labels)
                 if task == "3class" and multitask and ord_logits is not None:
-                    probs = blend_ordinal_probs(logits, ord_logits).numpy()
+                    probs = blend_ordinal_probs(logits, ord_logits).detach().cpu().numpy()
                 else:
-                    probs = F.softmax(logits, dim=-1).numpy()
+                    probs = F.softmax(logits, dim=-1).detach().cpu().numpy()
                 probs_list.append(probs)
-                labels_list.append(labels.numpy())
+                labels_list.append(labels.detach().cpu().numpy())
 
         va_loss = v_loss / max(1, v_total)
         va_probs = np.concatenate(probs_list, axis=0)
@@ -686,9 +701,10 @@ def worker_cv_fold(args: tuple) -> dict:
         dropout = 0.15 if task == "3class" else 0.20
         wd = 1e-3 if task == "3class" else 1e-2
         epochs = 30 if task == "3class" else 35
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         model = VanillaMultimodalTransformer(
             vis_dim=7, geom_dim=2, aud_dim=5, num_classes=num_classes, dropout=dropout, use_input_dropout=(task == "binary")
-        )
+        ).to(device)
         criterion = nn.CrossEntropyLoss(label_smoothing=(0.05 if task == "binary" else 0.0))
         optimizer = torch.optim.AdamW(model.parameters(), lr=8e-4, weight_decay=wd)
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
@@ -699,6 +715,7 @@ def worker_cv_fold(args: tuple) -> dict:
         for _ep in range(1, epochs + 1):
             model.train()
             for padded, mask, labels in vanilla_make_bucketed_batches(tr_s, batch_size=32, shuffle=True, rng=rng):
+                padded, mask, labels = padded.to(device), mask.to(device), labels.to(device)
                 optimizer.zero_grad()
                 logits = model(padded, mask=mask)
                 loss = criterion(logits, labels)
@@ -711,9 +728,10 @@ def worker_cv_fold(args: tuple) -> dict:
             probs_l, labels_l = [], []
             with torch.no_grad():
                 for padded, mask, labels in val_batches:
+                    padded, mask, labels = padded.to(device), mask.to(device), labels.to(device)
                     logits = model(padded, mask=mask)
-                    probs_l.append(F.softmax(logits, dim=-1).numpy())
-                    labels_l.append(labels.numpy())
+                    probs_l.append(F.softmax(logits, dim=-1).detach().cpu().numpy())
+                    labels_l.append(labels.detach().cpu().numpy())
             va_probs = np.concatenate(probs_l, axis=0)
             va_labels = np.concatenate(labels_l, axis=0)
             if task == "3class":
@@ -903,19 +921,42 @@ def main():
         {"tag": "E6_hybrid_41d_full_global", "indices": list(range(41)), "vis_dim": 8, "geom_dim": 20, "aud_dim": 13, "series_key": "time_series_41d", "global_mode": "sem29_plus_derived", "multitask": True},
     ]
 
-    with ProcessPoolExecutor(
-        max_workers=6, initializer=_init_worker, initargs=(str(V1_DATASET_PATH), str(V2_DATASET_PATH))
-    ) as pool:
+    global _W_V1, _W_V2
+    use_cuda = torch.cuda.is_available()
+
+    def _run_batch(fn, jobs, label=None):
+        if use_cuda:
+            out = []
+            for j_idx, j in enumerate(jobs, 1):
+                out.append(fn(j))
+                if label and (j_idx % 10 == 0 or j_idx == len(jobs)):
+                    print(f"    [{label}] {j_idx}/{len(jobs)} folds done ({time.time() - t_start:.1f}s)", flush=True)
+            return out
+        return list(pool.map(fn, jobs))
+
+    if use_cuda:
+        print(f"[GPU Mode] Running sequentially on CUDA ({torch.cuda.get_device_name(0)})", flush=True)
+        _W_V2 = v2_records
+        _W_V1 = torch.load(str(V1_DATASET_PATH), map_location="cpu", weights_only=False)
+        pool = None
+    else:
+        n_workers = min(6, max(1, (os.cpu_count() or 2) // 2))
+        print(f"[CPU Mode] Running with ProcessPoolExecutor (max_workers={n_workers})", flush=True)
+        pool = ProcessPoolExecutor(
+            max_workers=n_workers, initializer=_init_worker, initargs=(str(V1_DATASET_PATH), str(V2_DATASET_PATH))
+        )
+
+    try:
         # Part A1: 3-Class Ablations
-        print("\n--- [Part A1] 3-Class Enhanced Transformer Ablations (80/20 Holdout) ---")
-        res_3c = list(pool.map(worker_holdout_ablation, [(cfg, "3class", 42, True) for cfg in ablation_configs]))
+        print("\n--- [Part A1] 3-Class Enhanced Transformer Ablations (80/20 Holdout) ---", flush=True)
+        res_3c = _run_batch(worker_holdout_ablation, [(cfg, "3class", 42, True) for cfg in ablation_configs])
         abl_3c = []
         best_3c_score = -1.0
         best_3c_res = None
         for r in res_3c:
             m = r["metrics"]
             abl_3c.append({"tag": r["tag"], **m})
-            print(f"  {r['tag']:<26} | Val Acc={m['val_acc_pct']:>5.2f}% | Macro-F1={m['macro_f1']:.4f} | Loss={m['val_loss']:.4f} | Ep={m['best_epoch']}")
+            print(f"  {r['tag']:<26} | Val Acc={m['val_acc_pct']:>5.2f}% | Macro-F1={m['macro_f1']:.4f} | Loss={m['val_loss']:.4f} | Ep={m['best_epoch']}", flush=True)
             sc = m["val_acc_pct"] + 25.0 * m["macro_f1"]
             if sc > best_3c_score:
                 best_3c_score = sc
@@ -928,15 +969,15 @@ def main():
         )
 
         # Part A2: Binary Ablations
-        print("\n--- [Part A2] Binary GOOD vs BAD Enhanced Transformer Ablations (80/20 Holdout) ---")
-        res_bin = list(pool.map(worker_holdout_ablation, [(cfg, "binary", 42, True) for cfg in ablation_configs]))
+        print("\n--- [Part A2] Binary GOOD vs BAD Enhanced Transformer Ablations (80/20 Holdout) ---", flush=True)
+        res_bin = _run_batch(worker_holdout_ablation, [(cfg, "binary", 42, True) for cfg in ablation_configs])
         abl_bin = []
         best_bin_score = -1.0
         best_bin_res = None
         for r in res_bin:
             m = r["metrics"]
             abl_bin.append({"tag": r["tag"], **m})
-            print(f"  {r['tag']:<26} | Acc={m['val_acc_pct']:>5.2f}% | AUC={m['val_auc']:.4f} | F1={m['val_f1']:.4f} | Loss={m['val_loss']:.4f} | Ep={m['best_epoch']}")
+            print(f"  {r['tag']:<26} | Acc={m['val_acc_pct']:>5.2f}% | AUC={m['val_auc']:.4f} | F1={m['val_f1']:.4f} | Loss={m['val_loss']:.4f} | Ep={m['best_epoch']}", flush=True)
             sc = m["val_auc"] + 0.15 * (m["val_acc_pct"] / 100.0)
             if sc > best_bin_score:
                 best_bin_score = sc
@@ -949,14 +990,14 @@ def main():
         )
 
         # 3-Seed Ensemble for best 3-Class & best Binary
-        print("\n--- [Part A3] 3-Seed Ensembles (seeds=[42, 102, 202]) ---")
+        print("\n--- [Part A3] 3-Seed Ensembles (seeds=[42, 102, 202]) ---", flush=True)
         ens_jobs = [
             (best_3c_cfg, "3class", 102, False),
             (best_3c_cfg, "3class", 202, False),
             (best_bin_cfg, "binary", 102, False),
             (best_bin_cfg, "binary", 202, False),
         ]
-        ens_out = list(pool.map(worker_holdout_ablation, ens_jobs))
+        ens_out = _run_batch(worker_holdout_ablation, ens_jobs)
 
         p3_list = [best_3c_res["probs"], ens_out[0]["probs"], ens_out[1]["probs"]]
         lb3 = best_3c_res["labels"]
@@ -968,7 +1009,7 @@ def main():
             "val_acc_pct": round(float((pred3 == lb3).mean()) * 100, 2),
             "macro_f1": round(compute_macro_f1(lb3, pred3, 3), 4),
         }
-        print(f"  3-Class Ensemble ({best_3c_cfg['tag']}): Val Acc={ens_3c_res['val_acc_pct']:.2f}% | Macro-F1={ens_3c_res['macro_f1']:.4f}")
+        print(f"  3-Class Ensemble ({best_3c_cfg['tag']}): Val Acc={ens_3c_res['val_acc_pct']:.2f}% | Macro-F1={ens_3c_res['macro_f1']:.4f}", flush=True)
 
         pb_list = [best_bin_res["probs"][:, 1], ens_out[2]["probs"][:, 1], ens_out[3]["probs"][:, 1]]
         lbb = best_bin_res["labels"]
@@ -983,10 +1024,10 @@ def main():
             "val_precision": round(bm_ens["precision"], 4),
             "val_recall": round(bm_ens["recall"], 4),
         }
-        print(f"  Binary Ensemble  ({best_bin_cfg['tag']}): Acc={ens_bin_res['val_acc_pct']:.2f}% | AUC={ens_bin_res['val_auc']:.4f} | F1={ens_bin_res['val_f1']:.4f}")
+        print(f"  Binary Ensemble  ({best_bin_cfg['tag']}): Acc={ens_bin_res['val_acc_pct']:.2f}% | AUC={ens_bin_res['val_auc']:.4f} | F1={ens_bin_res['val_f1']:.4f}", flush=True)
 
         # Part B: 5-Fold Stratified Video-CV & 5-Fold Account-Group CV
-        print("\n--- [Part B] 5-Fold Stratified Video-CV & 5-Fold Account-Group CV ---")
+        print("\n--- [Part B] 5-Fold Stratified Video-CV & 5-Fold Account-Group CV ---", flush=True)
         v2_bin = [dict(r, binary_label=(1 if int(r["tier_label"]) == 2 else 0)) for r in v2_records if int(r["tier_label"]) in (0, 2)]
 
         cv_specs = {
@@ -1012,7 +1053,10 @@ def main():
                 cv_jobs.append(("vanilla", "v2", "binary", cv_name, f_idx, task_folds["binary"][f_idx], None, 42 + f_idx))
                 cv_jobs.append(("enhanced", "v2", "binary", cv_name, f_idx, task_folds["binary"][f_idx], best_bin_cfg, 42 + f_idx))
 
-        cv_raw = list(pool.map(worker_cv_fold, cv_jobs))
+        cv_raw = _run_batch(worker_cv_fold, cv_jobs, label="5-Fold CV")
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True)
 
     # Aggregate CV results
     def agg_list(lst):

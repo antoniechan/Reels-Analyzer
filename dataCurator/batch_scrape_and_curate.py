@@ -84,11 +84,43 @@ REQUEST_HEADERS = {
 }
 
 
-def atomic_write_json(path: Path, data):
+def atomic_write_json(path: Path, data, max_retries: int = 5):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.__tmp__")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    last_err = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            tmp.write_text(payload, encoding="utf-8")
+            os.replace(tmp, path)
+            return
+        except (PermissionError, OSError) as e:
+            last_err = e
+            if attempt < max_retries:
+                time.sleep(0.5 * attempt)
+    raise last_err
+
+
+def safe_copy_file(src: Path, dst: Path, max_retries: int = 5):
+    """Copy a finished local temp file to destination (e.g. Google Drive) with retry on transient locks."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f"{dst.name}.__tmp__")
+    last_err = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            shutil.copy2(src, tmp)
+            os.replace(tmp, dst)
+            return
+        except (PermissionError, OSError) as e:
+            last_err = e
+            if attempt < max_retries:
+                time.sleep(0.5 * attempt)
+    if tmp.exists():
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+    raise last_err
 
 
 def default_target_month(today: date | None = None) -> str:
@@ -165,10 +197,10 @@ def save_scrape_state(state: dict):
 
 
 def get_account_db_profile(account_id: str) -> dict:
-    """Read existing curated JSON (D:\\reelsData or reelsData/) to compute dedup keys and latest timestamp."""
-    curated_path = OUTPUT_REELS_DATA_DIR / f"{account_id}.json"
+    """Read existing curated JSON (prefer local reelsData/ for fast scanning, fallback external GDrive)."""
+    curated_path = LOCAL_REELS_DATA_DIR / f"{account_id}.json"
     if not curated_path.exists():
-        curated_path = LOCAL_REELS_DATA_DIR / f"{account_id}.json"
+        curated_path = OUTPUT_REELS_DATA_DIR / f"{account_id}.json"
 
     records = []
     if curated_path.exists():
@@ -391,6 +423,7 @@ def build_apify_run_input(
     effective_newer_than: str,
     max_reels: int,
     skip_pinned: bool,
+    include_shares_count: bool = False,
 ) -> dict:
     return {
         "username": [f"https://www.instagram.com/{acc}/" for acc in batch_accounts],
@@ -398,7 +431,7 @@ def build_apify_run_input(
         "onlyPostsNewerThan": effective_newer_than,
         "skipPinnedPosts": skip_pinned,
         "skipTrialReels": True,
-        "includeSharesCount": True,
+        "includeSharesCount": include_shares_count,
         "includeTranscript": False,
         "includeDownloadedVideo": False,
     }
@@ -411,14 +444,20 @@ def scrape_batch_reels(
     skip_pinned: bool,
     apify_token: str,
     window_raw_dir: Path,
+    include_shares_count: bool = False,
 ) -> dict[str, Path]:
     """Call Apify once for up to batch_size creators and archive raw JSONs per account."""
     client = ApifyClient(apify_token)
-    run_input = build_apify_run_input(batch_accounts, effective_newer_than, max_reels, skip_pinned)
+    run_input = build_apify_run_input(
+        batch_accounts, effective_newer_than, max_reels, skip_pinned, include_shares_count=include_shares_count
+    )
 
     print("\n" + "=" * 80)
     print(f"🚀 [Scraper] 啟動 Apify 批次爬取 ({len(batch_accounts)} 帳號): {', '.join(batch_accounts[:5])}{'...' if len(batch_accounts) > 5 else ''}")
-    print(f"   - onlyPostsNewerThan: {effective_newer_than} | resultsLimit/profile: {max_reels} | skipPinnedPosts: {skip_pinned}")
+    print(
+        f"   - onlyPostsNewerThan: {effective_newer_than} | resultsLimit/profile: {max_reels} | "
+        f"skipPinnedPosts: {skip_pinned} | includeSharesCount: {include_shares_count}"
+    )
     print("=" * 80)
 
     run = client.actor("apify/instagram-reel-scraper").call(run_input=run_input)
@@ -426,7 +465,7 @@ def scrape_batch_reels(
     if dataset_id is None and isinstance(run, dict):
         dataset_id = run.get("defaultDatasetId")
 
-    dataset_items = client.dataset(dataset_id).list_items().items
+    dataset_items = list(client.dataset(dataset_id).iterate_items())
     print(f"[+] Apify 批次完成 (Dataset ID: {dataset_id})，共回傳 {len(dataset_items)} 筆原始項目。")
 
     grouped = {acc.lower(): [] for acc in batch_accounts}
@@ -442,6 +481,119 @@ def scrape_batch_reels(
         atomic_write_json(out_fp, grouped[acc_l])
         out_paths[acc_l] = out_fp
     return out_paths
+
+
+def backfill_shares_count_for_window(
+    accounts: list[str],
+    start_iso: str,
+    end_iso: str,
+    apify_token: str,
+    batch_size: int = 50,
+) -> tuple[int, int]:
+    """
+    Stage 2 token-minimized backfill: fetch `sharesCount` ONLY for qualified reels in [start_iso, end_iso]
+    whose `sharesCount` is currently None, via direct reel URLs.
+    Returns (updated_records_count, target_records_count).
+    """
+    acc_records: dict[str, list[dict]] = {}
+    targets: list[tuple[str, int, str, str, str]] = []  # (acc, rec_idx, url, id, shortCode)
+
+    for acc in accounts:
+        src = LOCAL_REELS_DATA_DIR / f"{acc}.json"
+        if not src.exists():
+            src = OUTPUT_REELS_DATA_DIR / f"{acc}.json"
+        if not src.exists():
+            continue
+        try:
+            recs = json.loads(src.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(recs, list):
+            continue
+        acc_records[acc] = recs
+        for r_idx, r in enumerate(recs):
+            ts = str(r.get("timestamp") or "").strip()
+            if not ts or ts < start_iso or ts > end_iso:
+                continue
+            if r.get("sharesCount") is not None:
+                continue
+            rid = str(r.get("id") or "").strip()
+            sc = str(r.get("shortCode") or "").strip()
+            url = str(r.get("url") or "").strip() or (f"https://www.instagram.com/reel/{sc}/" if sc else "")
+            if url:
+                targets.append((acc, r_idx, url, rid, sc))
+
+    if not targets:
+        print("\n[+] [Stage 2 sharesCount] 視窗內所有合格影片皆已具備 sharesCount，無需補抓。")
+        return 0, 0
+
+    print("\n" + "=" * 80)
+    print(f"💎 [Stage 2 sharesCount] 僅針對視窗內 {len(targets)} 支合格影片補抓 sharesCount (省下未入選與非視窗影片之 $0.006/支費用)")
+    print("=" * 80)
+
+    client = ApifyClient(apify_token)
+    updated_total = 0
+    touched_accounts: set[str] = set()
+
+    for b_start in range(0, len(targets), max(1, batch_size)):
+        chunk = targets[b_start : b_start + max(1, batch_size)]
+        b_num = (b_start // max(1, batch_size)) + 1
+        b_total = (len(targets) + max(1, batch_size) - 1) // max(1, batch_size)
+        url_batch = [t[2] for t in chunk]
+
+        run_input = {
+            "username": url_batch,
+            "resultsLimit": 1,
+            "includeSharesCount": True,
+            "includeTranscript": False,
+            "includeDownloadedVideo": False,
+        }
+        print(f"  >>> Stage 2 Batch [{b_num}/{b_total}] ({len(url_batch)} 支合格影片 URL)")
+        try:
+            run = client.actor("apify/instagram-reel-scraper").call(run_input=run_input)
+            dataset_id = getattr(run, "default_dataset_id", None) or getattr(run, "defaultDatasetId", None)
+            if dataset_id is None and isinstance(run, dict):
+                dataset_id = run.get("defaultDatasetId")
+            items = list(client.dataset(dataset_id).iterate_items())
+        except Exception as e:
+            print(f"  [-] Stage 2 Batch {b_num} Apify 失敗: {e}")
+            continue
+
+        by_id = {}
+        by_sc = {}
+        for it in items:
+            iid = str(it.get("id") or "").strip()
+            isc = str(it.get("shortCode") or "").strip()
+            if iid:
+                by_id[iid] = it
+            if isc:
+                by_sc[isc] = it
+
+        batch_updated = 0
+        for acc, r_idx, _url, rid, sc in chunk:
+            hit = by_id.get(rid) or by_sc.get(sc)
+            if not hit:
+                continue
+            rec = acc_records[acc][r_idx]
+            if hit.get("sharesCount") is not None:
+                rec["sharesCount"] = hit["sharesCount"]
+                batch_updated += 1
+                updated_total += 1
+                touched_accounts.add(acc)
+            for metric_k in ("videoPlayCount", "likesCount", "commentsCount"):
+                if hit.get(metric_k) is not None:
+                    rec[metric_k] = hit[metric_k]
+
+        print(f"  [+] Stage 2 Batch {b_num} 回傳 {len(items)} 筆，成功補齊 sharesCount: {batch_updated}/{len(chunk)}")
+
+    for acc in sorted(touched_accounts):
+        if OUTPUT_REELS_DATA_DIR.exists():
+            atomic_write_json(OUTPUT_REELS_DATA_DIR / f"{acc}.json", acc_records[acc])
+        if LOCAL_REELS_DATA_DIR.exists():
+            atomic_write_json(LOCAL_REELS_DATA_DIR / f"{acc}.json", acc_records[acc])
+
+    print(f"[+] Stage 2 完成：共補齊 {updated_total}/{len(targets)} 支合格影片 sharesCount（同步 {len(touched_accounts)} 個帳號 JSON）。")
+    return updated_total, len(targets)
 
 
 # ---------------------------------------------------------------------------
@@ -510,6 +662,12 @@ def curate_account_window(
     account_dest_dir.mkdir(parents=True, exist_ok=True)
     ext_json_path = OUTPUT_REELS_DATA_DIR / f"{account_id}.json"
     loc_json_path = LOCAL_REELS_DATA_DIR / f"{account_id}.json"
+
+    # Guard against overwriting any existing video_NNN.mp4 on disk
+    for existing_mp4 in account_dest_dir.glob("video_*.mp4"):
+        m = re.search(r"video_(\d+)", existing_mp4.stem)
+        if m:
+            next_video_idx = max(next_video_idx, int(m.group(1)) + 1)
 
     passed_count = 0
     for idx, item in enumerate(candidates, 1):
@@ -585,10 +743,35 @@ def curate_account_window(
             final_video_path = account_dest_dir / video_filename
             final_audio_path = account_dest_dir / audio_filename
 
-            v_ok = download_file(video_url, final_video_path) if video_url else False
-            a_ok = download_file(item["audioUrl"], final_audio_path) if item.get("audioUrl") else False
-            if v_ok and final_video_path.exists():
-                ensure_video_aligned(final_video_path)
+            v_ok = False
+            a_ok = False
+            with tempfile.TemporaryDirectory(prefix="reels_stage_") as stage_dir_str:
+                stage_dir = Path(stage_dir_str)
+                stage_video = stage_dir / video_filename
+                stage_audio = stage_dir / audio_filename
+
+                v_ok = download_file(video_url, stage_video) if video_url else False
+                if v_ok and stage_video.exists():
+                    ensure_video_aligned(stage_video)
+
+                if item.get("audioUrl"):
+                    a_ok = download_file(item["audioUrl"], stage_audio)
+                if (not a_ok) and v_ok and stage_video.exists() and shutil.which("ffmpeg") is not None:
+                    try:
+                        subprocess.run(
+                            ["ffmpeg", "-y", "-i", str(stage_video), "-vn", "-q:a", "2", str(stage_audio)],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            check=True,
+                        )
+                        a_ok = stage_audio.exists() and stage_audio.stat().st_size > 0
+                    except Exception as e:
+                        print(f"      [!] 由影片抽取音軌失敗: {e}")
+
+                if v_ok and stage_video.exists():
+                    safe_copy_file(stage_video, final_video_path)
+                if a_ok and stage_audio.exists():
+                    safe_copy_file(stage_audio, final_audio_path)
 
             record = dict(item)
             record.update(
@@ -613,17 +796,24 @@ def curate_account_window(
             passed_count += 1
             next_video_idx += 1
 
-            # Sync both D:\reelsData and local reelsData/
+            # Sync both external GDrive reelsData and local reelsData/
             if OUTPUT_REELS_DATA_DIR.exists():
                 atomic_write_json(ext_json_path, curated_records)
             if LOCAL_REELS_DATA_DIR.exists():
                 atomic_write_json(loc_json_path, curated_records)
         else:
-            print(f"    [✗ 排除] 理由: {reasoning}")
-            if rid:
-                rejected_ids.add(rid)
-            if sc:
-                rejected_ids.add(sc)
+            is_transient_err = any(
+                marker in str(reasoning)
+                for marker in ("遠端連線異常", "Server Error", "缺少 GEMINI_API_KEY")
+            )
+            if is_transient_err:
+                print(f"    [! 暫時性錯誤，不列入黑名單] 理由: {reasoning}")
+            else:
+                print(f"    [✗ 排除] 理由: {reasoning}")
+                if rid:
+                    rejected_ids.add(rid)
+                if sc:
+                    rejected_ids.add(sc)
 
         time.sleep(0.4)
 
@@ -643,15 +833,35 @@ def main():
     parser.add_argument("--accounts", type=str, default=None, help="逗號分隔之指定帳號列表。")
     parser.add_argument("--accounts-file", type=str, default=None, help="指定帳號清單 .txt 檔案。")
     parser.add_argument("--curate-only", action="store_true", help="跳過 Apify，直接清洗 raw_data/<window_tag>/ 現有 JSON。")
+    parser.add_argument("--single-stage-shares", action="store_true", help="停用兩階段省費模式，在 Stage 1 即開啟 includeSharesCount。")
+    parser.add_argument("--backfill-shares-only", action="store_true", help="僅執行 Stage 2：對視窗內缺 sharesCount 的合格影片補抓 sharesCount。")
+    parser.add_argument("--shares-batch-size", type=int, default=50, help="Stage 2 直接 URL 補抓 sharesCount 的每批數量 (預設 50)。")
     parser.add_argument("--force-rescrape", action="store_true", help="忽略 scrape_state.json 的已完成紀錄重新爬取。")
     parser.add_argument("--dry-run", action="store_true", help="僅預覽目標視窗、批次、去重與 Apify input，不執行任何網路請求。")
     args = parser.parse_args()
 
     window_tag, start_date, end_date, start_iso, end_iso = resolve_window(args.month, args.start_date, args.end_date)
     skip_pinned = not args.include_pinned
+    stage1_shares = bool(args.single_stage_shares)
     accounts = load_accounts(args.accounts, args.accounts_file)
     if not accounts:
         print("[-] 找不到任何有效創作者帳號。")
+        return
+
+    if args.backfill_shares_only:
+        apify_token = os.getenv("APIFY_API_TOKEN")
+        if not apify_token:
+            apify_token = input("👉 請輸入你的 Apify API Token (或在 .env 設定 APIFY_API_TOKEN): ").strip()
+            if not apify_token:
+                print("[-] 缺少 Apify Token，終止。")
+                return
+        backfill_shares_count_for_window(
+            accounts=accounts,
+            start_iso=start_iso,
+            end_iso=end_iso,
+            apify_token=apify_token,
+            batch_size=args.shares_batch_size,
+        )
         return
 
     state = load_scrape_state()
@@ -667,63 +877,101 @@ def main():
             pending_accounts.append(acc)
 
     window_raw_dir = RAW_DATA_DIR / window_tag
+    cached_accounts = []
+    scrape_needed_accounts = []
+    for acc in pending_accounts:
+        rp = window_raw_dir / f"{acc}.json"
+        if (not args.curate_only) and (not args.force_rescrape) and rp.exists():
+            cached_accounts.append(acc)
+        else:
+            scrape_needed_accounts.append(acc)
+
+    apify_targets = pending_accounts if args.curate_only else scrape_needed_accounts
     batches = [
-        pending_accounts[i : i + max(1, args.batch_size)]
-        for i in range(0, len(pending_accounts), max(1, args.batch_size))
+        apify_targets[i : i + max(1, args.batch_size)]
+        for i in range(0, len(apify_targets), max(1, args.batch_size))
     ]
 
     print("=" * 88)
     print("【Instagram Reels 每月增量採集與升冪入庫引擎】")
     print("=" * 88)
     print(f"  - 目標視窗 ({window_tag}): {start_iso}  -->  {end_iso}")
-    print(f"  - 創作者總數: {len(accounts)} | 已完成略過: {len(skipped_completed)} | 待處理: {len(pending_accounts)}")
-    print(f"  - Apify 設定: batch_size={args.batch_size} ({len(batches)} batches) | resultsLimit={args.max_reels} | skipPinnedPosts={skip_pinned}")
+    print(f"  - 創作者總數: {len(accounts)} | 已完成略過: {len(skipped_completed)} | 快取待清洗: {len(cached_accounts)} | 待抓取: {len(scrape_needed_accounts)}")
+    print(f"  - Apify 設定: batch_size={args.batch_size} ({len(batches)} batches) | resultsLimit={args.max_reels} | skipPinnedPosts={skip_pinned} | stage1_includeSharesCount={stage1_shares}")
     print(f"  - Raw 暫存目錄: {window_raw_dir}")
 
     if args.dry_run:
         print("\n[DRY-RUN] 預覽前 2 個批次之 Apify run_input (不發送任何網路請求):")
         for b_idx, batch in enumerate(batches[:2], 1):
             eff_newer = compute_effective_newer_than(batch, start_date, db_profiles)
-            sample_input = build_apify_run_input(batch, eff_newer, args.max_reels, skip_pinned)
+            sample_input = build_apify_run_input(
+                batch, eff_newer, args.max_reels, skip_pinned, include_shares_count=stage1_shares
+            )
             print(f"\n--- Batch {b_idx}/{len(batches)} (size={len(batch)}, effective_onlyPostsNewerThan={eff_newer}) ---")
             print(json.dumps({**sample_input, "username": sample_input["username"][:3] + (["..."] if len(batch) > 3 else [])}, ensure_ascii=False, indent=2))
         print("\n[DRY-RUN] 檢查完成，未消耗任何 Apify/Gemini tokens。")
         return
 
     if not args.curate_only:
-        apify_token = os.getenv("APIFY_API_TOKEN")
-        if not apify_token:
-            apify_token = input("👉 請輸入你的 Apify API Token (或在 .env 設定 APIFY_API_TOKEN): ").strip()
+        # First curate any cached raw JSONs without spending Apify credits
+        for acc in cached_accounts:
+            rp = window_raw_dir / f"{acc}.json"
+            curate_account_window(acc, rp, start_iso, end_iso, state)
+            acc_st = state["accounts"].setdefault(acc, {})
+            cw = set(acc_st.get("completed_windows", []))
+            cw.add(window_tag)
+            acc_st["completed_windows"] = sorted(cw)
+            save_scrape_state(state)
+
+        apify_token = None
+        if batches:
+            apify_token = os.getenv("APIFY_API_TOKEN")
             if not apify_token:
-                print("[-] 缺少 Apify Token，終止。")
-                return
+                apify_token = input("👉 請輸入你的 Apify API Token (或在 .env 設定 APIFY_API_TOKEN): ").strip()
+                if not apify_token:
+                    print("[-] 缺少 Apify Token，終止。")
+                    return
 
-        window_raw_dir.mkdir(parents=True, exist_ok=True)
-        for b_idx, batch in enumerate(batches, 1):
-            eff_newer = compute_effective_newer_than(batch, start_date, db_profiles)
-            print(f"\n>>> Batch [{b_idx}/{len(batches)}]")
-            try:
-                raw_paths = scrape_batch_reels(
-                    batch_accounts=batch,
-                    effective_newer_than=eff_newer,
-                    max_reels=args.max_reels,
-                    skip_pinned=skip_pinned,
+            window_raw_dir.mkdir(parents=True, exist_ok=True)
+            for b_idx, batch in enumerate(batches, 1):
+                eff_newer = compute_effective_newer_than(batch, start_date, db_profiles)
+                print(f"\n>>> Batch [{b_idx}/{len(batches)}]")
+                try:
+                    raw_paths = scrape_batch_reels(
+                        batch_accounts=batch,
+                        effective_newer_than=eff_newer,
+                        max_reels=args.max_reels,
+                        skip_pinned=skip_pinned,
+                        apify_token=apify_token,
+                        window_raw_dir=window_raw_dir,
+                        include_shares_count=stage1_shares,
+                    )
+                except Exception as e:
+                    print(f"[-] Batch {b_idx} Apify 失敗: {e}")
+                    continue
+
+                for acc in batch:
+                    rp = raw_paths.get(acc)
+                    if rp and rp.exists():
+                        curate_account_window(acc, rp, start_iso, end_iso, state)
+                        acc_st = state["accounts"].setdefault(acc, {})
+                        cw = set(acc_st.get("completed_windows", []))
+                        cw.add(window_tag)
+                        acc_st["completed_windows"] = sorted(cw)
+                        save_scrape_state(state)
+
+        # Stage 2: Backfill sharesCount ONLY for newly qualified reels in the window
+        if not stage1_shares:
+            if not apify_token:
+                apify_token = os.getenv("APIFY_API_TOKEN")
+            if apify_token:
+                backfill_shares_count_for_window(
+                    accounts=accounts,
+                    start_iso=start_iso,
+                    end_iso=end_iso,
                     apify_token=apify_token,
-                    window_raw_dir=window_raw_dir,
+                    batch_size=args.shares_batch_size,
                 )
-            except Exception as e:
-                print(f"[-] Batch {b_idx} Apify 失敗: {e}")
-                continue
-
-            for acc in batch:
-                rp = raw_paths.get(acc)
-                if rp and rp.exists():
-                    curate_account_window(acc, rp, start_iso, end_iso, state)
-                    acc_st = state["accounts"].setdefault(acc, {})
-                    cw = set(acc_st.get("completed_windows", []))
-                    cw.add(window_tag)
-                    acc_st["completed_windows"] = sorted(cw)
-                    save_scrape_state(state)
     else:
         for acc in pending_accounts:
             rp = window_raw_dir / f"{acc}.json"

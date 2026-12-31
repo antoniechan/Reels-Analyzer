@@ -16,6 +16,8 @@ Step 1 (v4 - Full 33-Dim All Modality Features): Multimodal Time-Series Dataset 
 import os
 import sys
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import numpy as np
 import torch
@@ -227,16 +229,18 @@ def main():
     from_npz_count = 0
     from_json_count = 0
 
-    print("\n[*] 開始逐支影片時序對齊與全量 33 維特徵矩陣組裝...")
-    for item in videos_meta:
+    print("\n[*] 開始逐支影片時序對齊與全量 33 維特徵矩陣組裝 (8-thread parallel I/O)...")
+
+    def _load_item(pair):
+        idx, item = pair
         if not isinstance(item, dict):
-            continue
+            return idx, None, None, None
         acc = str(item.get("account_id", "")).lower().strip()
         vid = str(item.get("video_id", "")).lower().strip()
         loc_stem = str(item.get("local_index_name", "")).lower().strip()
         tier_str = str(item.get("video_classification", item.get("tier", ""))).lower().strip()
         if tier_str not in tier_map:
-            continue
+            return idx, None, None, None
 
         cand_stems = [s for s in [loc_stem, vid] if s]
         npz_path = next((npz_index.get((acc, s)) for s in cand_stems if npz_index.get((acc, s))), None)
@@ -244,76 +248,78 @@ def main():
         qc_path = next((qc_index.get((acc, s)) for s in cand_stems if qc_index.get((acc, s))), None)
 
         a_info = audio_dict.get((acc, vid)) or audio_dict.get((acc, loc_stem), {})
+        abn = None
 
         if npz_path:
-            try:
-                npz = np.load(npz_path)
-                qc_roi_seq = npz["qc_roi_seq"]     # (T, 20)
-                vis_seq = npz["visual_seq"]       # (T, 8)
-                aud_seq = npz["audio_seq"]        # (T, 5)
-                qc_mask = npz["qc_valid_mask"]    # (T,)
+            for attempt in range(1, 5):
+                try:
+                    with np.load(npz_path) as npz:
+                        qc_roi_seq = npz["qc_roi_seq"].copy()
+                        vis_seq = npz["visual_seq"].copy()
+                        aud_seq = npz["audio_seq"].copy()
+                        qc_mask = npz["qc_valid_mask"].copy()
 
-                T = int(len(qc_roi_seq))
-                if T > 180:
-                    abnormal_len_records.append((acc, vid, T, T))
-                    T = 180
-                    qc_roi_seq = qc_roi_seq[:T]
-                    vis_seq = vis_seq[:T]
-                    aud_seq = aud_seq[:T]
-                    qc_mask = qc_mask[:T]
+                    T = int(len(qc_roi_seq))
+                    if T > 180:
+                        abn = (acc, vid, T, T)
+                        T = 180
+                        qc_roi_seq = qc_roi_seq[:T]
+                        vis_seq = vis_seq[:T]
+                        aud_seq = aud_seq[:T]
+                        qc_mask = qc_mask[:T]
 
-                if T < 3:
-                    continue
+                    if T < 3:
+                        return idx, None, None, abn
 
-                vis_8 = pad_or_slice_cols(vis_seq, 8)
-                roi_20 = pad_or_slice_cols(qc_roi_seq, 20)
-                aud_5 = pad_or_slice_cols(aud_seq, 5)
+                    vis_8 = pad_or_slice_cols(vis_seq, 8)
+                    roi_20 = pad_or_slice_cols(qc_roi_seq, 20)
+                    aud_5 = pad_or_slice_cols(aud_seq, 5)
+                    feature_matrix = np.hstack([vis_8, roi_20, aud_5]).astype(np.float32)
 
-                feature_matrix = np.hstack([vis_8, roi_20, aud_5]).astype(np.float32)  # (T, 33)
-
-                record = {
-                    "account_id": acc,
-                    "video_id": vid,
-                    "tier_label": tier_map[tier_str],
-                    "quality_score": float(item.get("video_quality_score") or 50.0),
-                    "shares": float(item.get("shares") or a_info.get("shares") or 0.0),
-                    "SRV": float(item.get("SRV") or a_info.get("SRV") or 0.0),
-                    "ERV": float(item.get("ERV") or a_info.get("ERV") or 0.0),
-                    "VFR": float(item.get("VFR") or a_info.get("VFR") or 0.0),
-                    "CLR": float(item.get("CLR") or a_info.get("CLR") or 0.0),
-                    "SLR": float(item.get("SLR") or a_info.get("SLR") or 0.0),
-                    "duration": T,
-                    "feature_names": ALL_33_COLS,
-                    "modality_dims": {"vis_dim": 8, "geom_dim": 20, "aud_dim": 5},
-                    "face_valid_mask": torch.tensor(qc_mask > 0.5, dtype=torch.bool),
-                    "time_series": torch.tensor(feature_matrix, dtype=torch.float32),
-                }
-                dataset_records.append(record)
-                from_npz_count += 1
-                continue
-            except Exception:
-                pass
+                    record = {
+                        "account_id": acc,
+                        "video_id": vid,
+                        "tier_label": tier_map[tier_str],
+                        "quality_score": float(item.get("video_quality_score") or 50.0),
+                        "shares": float(item.get("shares") or a_info.get("shares") or 0.0),
+                        "SRV": float(item.get("SRV") or a_info.get("SRV") or 0.0),
+                        "ERV": float(item.get("ERV") or a_info.get("ERV") or 0.0),
+                        "VFR": float(item.get("VFR") or a_info.get("VFR") or 0.0),
+                        "CLR": float(item.get("CLR") or a_info.get("CLR") or 0.0),
+                        "SLR": float(item.get("SLR") or a_info.get("SLR") or 0.0),
+                        "duration": T,
+                        "feature_names": ALL_33_COLS,
+                        "modality_dims": {"vis_dim": 8, "geom_dim": 20, "aud_dim": 5},
+                        "face_valid_mask": torch.tensor(qc_mask > 0.5, dtype=torch.bool),
+                        "time_series": torch.tensor(feature_matrix, dtype=torch.float32),
+                    }
+                    return idx, record, "npz", abn
+                except (OSError, PermissionError):
+                    if attempt < 4:
+                        time.sleep(0.4 * attempt)
+                except Exception:
+                    break
 
         if not cl_path:
-            continue
+            return idx, None, None, abn
 
         try:
             with open(cl_path, "r", encoding="utf-8") as f:
                 cl_data = json.load(f)
         except Exception:
-            continue
+            return idx, None, None, abn
 
         cl_series = cl_data.get("second_level_time_series", [])
         if len(cl_series) < 3:
-            continue
+            return idx, None, None, abn
 
         raw_dur = float(cl_data.get("duration_sec", len(cl_series)))
         T = int(round(raw_dur)) if raw_dur > 0 else len(cl_series)
         if T > 180:
-            abnormal_len_records.append((acc, vid, T, len(cl_series)))
+            abn = (acc, vid, T, len(cl_series))
             T = 180
         if T < 3:
-            continue
+            return idx, None, None, abn
 
         vis_8 = extract_visual_8d_timeseries(cl_series, target_t=T)
         if qc_path:
@@ -323,7 +329,7 @@ def main():
             valid_mask = np.zeros(T, dtype=np.float32)
 
         aud_5 = extract_audio_5d_timeseries(a_info, max_t=T)
-        feature_matrix = np.hstack([vis_8, roi_20, aud_5]).astype(np.float32)  # (T, 33)
+        feature_matrix = np.hstack([vis_8, roi_20, aud_5]).astype(np.float32)
 
         record = {
             "account_id": acc,
@@ -342,8 +348,23 @@ def main():
             "face_valid_mask": torch.tensor(valid_mask > 0.5, dtype=torch.bool),
             "time_series": torch.tensor(feature_matrix, dtype=torch.float32),
         }
-        dataset_records.append(record)
-        from_json_count += 1
+        return idx, record, "json", abn
+
+    loaded = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for fut in as_completed([ex.submit(_load_item, pair) for pair in enumerate(videos_meta)]):
+            loaded.append(fut.result())
+    loaded.sort(key=lambda x: x[0])
+
+    for _idx, record, src, abn in loaded:
+        if abn is not None:
+            abnormal_len_records.append(abn)
+        if record is not None:
+            dataset_records.append(record)
+            if src == "npz":
+                from_npz_count += 1
+            else:
+                from_json_count += 1
 
     if abnormal_len_records:
         print(f"\n[!] 偵測到 {len(abnormal_len_records)} 支影片時長超過 180 秒 (已截斷上限至 180s):")

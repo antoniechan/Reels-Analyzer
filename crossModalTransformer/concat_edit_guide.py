@@ -75,6 +75,8 @@ CONCAT_EFFECT_CATALOG: dict[str, dict[str, Any]] = {
     },
 }
 
+VALID_PIP_MODES = ("auto", "overlay_front", "sandwich_behind_person", "corner_person_over_bg")
+
 VISUAL_INDICES = set(range(0, 8))
 FACIAL_QC_INDICES = set(range(8, 28))
 AUDIO_GLOBAL_INDICES = {28, 31, 32}
@@ -490,6 +492,275 @@ def _compute_aroll_anchors(
 
 
 # ==============================================================================
+# 3.5 Verified Concat Portrait Cutout & 3-Mode PiP Layering Builders
+# ==============================================================================
+def _build_pip_overlay_front_edit(start_sec: float, end_sec: float, duration_sec: int | float) -> dict[str, Any]:
+    """Place inserted image/B-Roll as a PiP card IN FRONT of the portrait layer."""
+    dur = round(float(duration_sec), 3)
+    return {
+        "strategy": "pip_overlay_front",
+        "layer_order_bottom_to_top": [
+            "Track 1 (底層): 原始 A-Roll 講者（保留人聲）",
+            "Track 2 (上層): 插入圖片／B-Roll 縮小為畫中畫卡片置於人像前方",
+        ],
+        "concat_steps": [
+            {
+                "tool": "track_add",
+                "args_template": {},
+                "note": "於主軌上方新增 PiP 視訊軌，取得回傳 createdId 作為 track_pip。",
+            },
+            {
+                "tool": "clip_add",
+                "args_template": {
+                    "mediaId": "<選用圖片／B-Roll 素材 mediaId>",
+                    "trackId": "<track_pip>",
+                    "start": float(start_sec),
+                },
+            },
+            {
+                "tool": "clip_trim",
+                "args_template": {
+                    "clipId": "<pip_clip_id>",
+                    "edge": "end",
+                    "delta_rule": f"調整至目標長度 {dur}s（delta = {dur} - 素材原始長度）",
+                },
+            },
+            {
+                "tool": "clip_transform",
+                "args_template": {
+                    "clipId": "<pip_clip_id>",
+                    "scale": 0.36,
+                    "offsetX": 0.26,
+                    "offsetY": -0.22,
+                },
+                "note": "將畫中畫縮放至 0.36 並置於右上角避開講者臉部；改放左上可設 offsetX: -0.26。",
+            },
+            {
+                "tool": "clip_masks",
+                "args_template": {
+                    "clipId": "<pip_clip_id>",
+                    "masks": [
+                        {
+                            "source": {
+                                "kind": "shape",
+                                "shape": "rectangle",
+                                "width": 1.0,
+                                "height": 1.0,
+                                "roundness": 0.12,
+                            },
+                            "mode": "add",
+                            "feather": 0.01,
+                        }
+                    ],
+                },
+                "note": "可選圓角矩形遮罩；注意 width/height 以圖片短邊為單位（16:9 橫圖建議 width: 1.77, height: 1.0；1:1 正方圖設 1.0 x 1.0）。",
+            },
+            {
+                "tool": "clip_update",
+                "args_template": {
+                    "clipId": "<pip_clip_id>",
+                    "patch": {
+                        "muted": True,
+                        "motion": {
+                            "in": {"kind": "pop", "seconds": 0.3},
+                            "out": {"kind": "fade", "seconds": 0.25},
+                        },
+                    },
+                },
+            },
+        ],
+    }
+
+
+def _build_pip_sandwich_behind_person_edit(start_sec: float, end_sec: float, duration_sec: int | float) -> dict[str, Any]:
+    """Separate portrait foreground and place inserted graphic BETWEEN portrait and original background."""
+    dur = round(float(duration_sec), 3)
+    return {
+        "strategy": "pip_sandwich_behind_person",
+        "layer_order_bottom_to_top": [
+            "Track 1 (底層): 原始 A-Roll（保留原始背景與全程人聲）",
+            "Track 2 (中層): 插入圖片／圖卡／B-Roll（夾在原背景與去背人像之間，muted: true）",
+            "Track 3 (頂層): 同步 A-Roll 分身並啟用 AI 人像前後景分離（setClipCutout，muted: true）",
+        ],
+        "concat_steps": [
+            {
+                "tool": "track_add",
+                "args_template": {},
+                "note": "呼叫兩次 track_add（不傳 bottom）：先建中層圖卡軌 track_mid，再建頂層去背人像軌 track_fg。",
+            },
+            {
+                "tool": "clip_add",
+                "args_template": {
+                    "mediaId": "<選用圖片／圖卡／B-Roll 素材 mediaId>",
+                    "trackId": "<track_mid>",
+                    "start": float(start_sec),
+                },
+                "note": "先加入中層素材，並依需要用 clip_trim 調整長度為 "
+                f"{dur}s（end edge）、clip_transform(scale=0.65, offsetX=0.0, offsetY=-0.15) 定位於人像後方／上方。",
+            },
+            {
+                "tool": "clip_update",
+                "args_template": {
+                    "clipId": "<mid_clip_id>",
+                    "patch": {
+                        "muted": True,
+                        "motion": {"in": {"kind": "rise", "seconds": 0.3}},
+                    },
+                },
+            },
+            {
+                "tool": "clip_add",
+                "args_template": {
+                    "mediaId": "<主軌相同之 A-Roll mediaId>",
+                    "trackId": "<track_fg>",
+                    "start": "<主軌 A-Roll clip.start（通常為 0.0）>",
+                },
+                "note": f"將同源 A-Roll 對齊時間軸後，用 clips_split 在 {float(start_sec)}s 與 {float(end_sec)}s 裁切，再用 clips_remove 刪除區間前後多餘段以維持精準對嘴；接著 clip_update 設 muted: true。",
+            },
+            {
+                "tool": "edit_apply",
+                "args_template": {
+                    "command": {
+                        "op": "setClipCutout",
+                        "clipId": "<track_fg_clip_id>",
+                        "cutout": {"mode": "auto", "subject": "person", "feather": 0.01},
+                    }
+                },
+                "note": "呼叫 Concat 內建 rvm-mobilenetv3 人像前後景分離模型，只保留講者前景讓中層圖片露出於人像後方與原背景前方。",
+            },
+        ],
+    }
+
+
+def _build_pip_corner_person_over_bg_edit(start_sec: float, end_sec: float, duration_sec: int | float) -> dict[str, Any]:
+    """Extract portrait foreground, shrink into a corner, and use inserted image/B-Roll as full-screen background."""
+    dur = round(float(duration_sec), 3)
+    return {
+        "strategy": "pip_corner_person_over_bg",
+        "layer_order_bottom_to_top": [
+            "Track 1 (底層): 原始連續 A-Roll（保持講者人聲不斷流；畫面於此區間被 Track 2 覆蓋）",
+            "Track 2 (中層): 新加入之圖片／B-Roll（clip_frame fill 鋪滿全畫面作為新背景，muted: true）",
+            "Track 3 (頂層): 同步 A-Roll 分身啟用 AI 人像去背（setClipCutout）並縮小移至角落（muted: true）",
+        ],
+        "concat_steps": [
+            {
+                "tool": "track_add",
+                "args_template": {},
+                "note": "呼叫兩次 track_add（不傳 bottom）：先建新背景軌 track_new_bg，再建角落去背人像軌 track_fg_corner。",
+            },
+            {
+                "tool": "clip_add",
+                "args_template": {
+                    "mediaId": "<作為新全畫面背景的圖片／B-Roll mediaId>",
+                    "trackId": "<track_new_bg>",
+                    "start": float(start_sec),
+                },
+            },
+            {
+                "tool": "clip_trim",
+                "args_template": {
+                    "clipId": "<new_bg_clip_id>",
+                    "edge": "end",
+                    "delta_rule": f"調整至目標長度 {dur}s（delta = {dur} - 素材原始長度）",
+                },
+            },
+            {
+                "tool": "clip_frame",
+                "args_template": {
+                    "clipId": "<new_bg_clip_id>",
+                    "framing": "fill",
+                },
+                "note": "自動等比例鋪滿整個畫面作為背景。",
+            },
+            {
+                "tool": "clip_update",
+                "args_template": {
+                    "clipId": "<new_bg_clip_id>",
+                    "patch": {
+                        "muted": True,
+                        "transitionIn": {"id": "concat.dissolve", "duration": 0.25},
+                    },
+                },
+            },
+            {
+                "tool": "clip_add",
+                "args_template": {
+                    "mediaId": "<主軌相同之 A-Roll mediaId>",
+                    "trackId": "<track_fg_corner>",
+                    "start": "<主軌 A-Roll clip.start（通常為 0.0）>",
+                },
+                "note": f"將同源 A-Roll 對齊時間軸後，用 clips_split 在 {float(start_sec)}s 與 {float(end_sec)}s 裁切，再用 clips_remove 保留區間段並以 clip_update 設 muted: true（可選 motion in/out: slide-up / slide-down 0.3s）。",
+            },
+            {
+                "tool": "edit_apply",
+                "args_template": {
+                    "command": {
+                        "op": "setClipCutout",
+                        "clipId": "<track_fg_corner_clip_id>",
+                        "cutout": {"mode": "auto", "subject": "person", "feather": 0.01},
+                    }
+                },
+                "note": "以 Concat AI 人像去背模型提取講者前景。",
+            },
+            {
+                "tool": "clip_transform",
+                "args_template": {
+                    "clipId": "<track_fg_corner_clip_id>",
+                    "scale": 0.38,
+                    "offsetX": 0.28,
+                    "offsetY": 0.30,
+                },
+                "note": "將去背人像縮小為 0.38 倍並放置右下角（若改放左下角，將 offsetX 改為 -0.28）。",
+            },
+        ],
+    }
+
+
+def _build_pip_options_bundle(start_sec: float, end_sec: float, duration_sec: int | float) -> dict[str, Any]:
+    """Return all 3 verified PiP + portrait matting options parameterized for a specific timeline span."""
+    return {
+        "corner_person_over_bg": _build_pip_corner_person_over_bg_edit(start_sec, end_sec, duration_sec),
+        "sandwich_behind_person": _build_pip_sandwich_behind_person_edit(start_sec, end_sec, duration_sec),
+        "overlay_front": _build_pip_overlay_front_edit(start_sec, end_sec, duration_sec),
+    }
+
+
+def _build_pip_layering_recipes() -> dict[str, Any]:
+    """Top-level reference cookbook for Concat's 3 PiP + portrait foreground/background separation modes."""
+    return {
+        "cutout_engine": "Concat 內建 AI 人像去背引擎（rvm-mobilenetv3.onnx），透過 edit_apply 的 setClipCutout 執行",
+        "modes": {
+            "overlay_front": {
+                "label": "插圖置於人像層前方（標準 PiP 畫中畫）",
+                "layer_stack": ["Track 1: 原 A-Roll（保留人聲）", "Track 2: 插入圖片／B-Roll（縮小角落卡片＋可選圓角遮罩）"],
+                "best_for": "局部補充產品圖、數據截圖或步驟對照，同時保留主講者大部分畫面。",
+                "key_tools": ["track_add", "clip_add", "clip_trim", "clip_transform", "clip_masks", "clip_update"],
+            },
+            "sandwich_behind_person": {
+                "label": "插圖夾於人像前景與原背景之間（前景／背景夾層合成）",
+                "layer_stack": [
+                    "Track 1: 原 A-Roll（保留原背景＋連續人聲）",
+                    "Track 2: 插入圖片／標題圖卡（muted: true）",
+                    "Track 3: 同步 A-Roll 分身 + setClipCutout(subject='person')（muted: true）",
+                ],
+                "best_for": "開場 0–5s 吸睛視覺圖卡或重點概念圖直接浮現在講者身後，講者前景遮擋不中斷。",
+                "key_tools": ["track_add", "clip_add", "clips_split", "clips_remove", "edit_apply(setClipCutout)", "clip_transform"],
+            },
+            "corner_person_over_bg": {
+                "label": "人像去背縮小置於角落 + 插圖鋪滿成為新背景",
+                "layer_stack": [
+                    "Track 1: 原 A-Roll（保持人聲不斷流，畫面被中層新背景覆蓋）",
+                    "Track 2: 插入圖片／B-Roll + clip_frame(framing='fill')（全畫面新背景，muted: true）",
+                    "Track 3: 同步 A-Roll 分身 + setClipCutout(subject='person') + clip_transform 縮小置角落（muted: true）",
+                ],
+                "best_for": "需要大面積展示圖表／實拍畫面／簡報背景，同時保留去背真人講師在角落講解互動。",
+                "key_tools": ["track_add", "clip_add", "clip_trim", "clip_frame(fill)", "clips_split", "edit_apply(setClipCutout)", "clip_transform"],
+            },
+        },
+    }
+
+
+# ==============================================================================
 # 4. Main Builder Function
 # ==============================================================================
 def build_concat_edit_guide(
@@ -498,8 +769,12 @@ def build_concat_edit_guide(
     face_valid_mask: np.ndarray | None = None,
     z_mat: np.ndarray | None = None,
     global_promote_ratio: float = 0.70,
+    pip_mode: str = "auto",
 ) -> dict[str, Any]:
     """Build a tailored Concat AI editing guide dictionary from diagnostic results."""
+    if pip_mode not in VALID_PIP_MODES:
+        raise ValueError(f"無效的 pip_mode '{pip_mode}'，僅支援 {VALID_PIP_MODES}")
+
     video_path_str = str(diagnostic_report.get("video_path", ""))
     if video_metadata is None:
         video_metadata = probe_video_metadata(video_path_str)
@@ -767,6 +1042,12 @@ def build_concat_edit_guide(
                 "strategy": "split_and_zoom_in",
                 "note": "若不想用關鍵幀，可在 0s–3s 後對比切換輕微 scale=1.06 景別變化。",
             },
+            "pip_options": {
+                "recommended_for_hook": "sandwich_behind_person",
+                "sandwich_behind_person": _build_pip_sandwich_behind_person_edit(0.0, hook_end, hook_end),
+                "overlay_front": _build_pip_overlay_front_edit(0.2, min(hook_end, 3.7), min(hook_end - 0.2, 3.5)),
+                "note": "若要在開場 0–5s 加入視覺圖卡且不遮蔽講者臉部，優先使用 sandwich_behind_person 將插圖夾在去背人像後方。",
+            },
             "optional_enhancements": [
                 "若講者語速開頭偏慢，可對前 2–3 秒加上輕量視覺提示字卡強化留存。"
             ],
@@ -820,7 +1101,8 @@ def build_concat_edit_guide(
         if in_sched:
             action_type = "broll_cutaway"
             priority = "high"
-            primary_edit = {
+            pip_options = _build_pip_options_bundle(float(s_t), float(e_t), dur)
+            fullscreen_broll_edit = {
                 "strategy": "overlay_broll_cutaway",
                 "concat_steps": [
                     {
@@ -853,7 +1135,7 @@ def build_concat_edit_guide(
                     },
                 ],
             }
-            fallback_edit = {
+            punch_in_fallback = {
                 "strategy": "aroll_punch_in_zoom",
                 "reason": "若無合適 B-Roll 素材，以推鏡放大打破畫面單調感。",
                 "concat_steps": [
@@ -867,16 +1149,28 @@ def build_concat_edit_guide(
                     }
                 ],
             }
+            if pip_mode in pip_options:
+                primary_edit = pip_options[pip_mode]
+                fallback_edit = {
+                    "strategy": "overlay_broll_cutaway_or_punch_in",
+                    "fullscreen_broll": fullscreen_broll_edit,
+                    "punch_in": punch_in_fallback,
+                }
+            else:
+                primary_edit = fullscreen_broll_edit
+                fallback_edit = punch_in_fallback
             enhancements = (
-                ["本段語音資訊密度較高，建議搭配 1–3 字關鍵詞圖卡標題輔助理解。"]
+                ["本段語音資訊密度較高，建議搭配 1–3 字關鍵詞圖卡標題或使用 corner_person_over_bg / sandwich_behind_person 保留講者。"]
                 if has_30
-                else ["可依語氣重音搭配簡短重點字幕強化記憶點。"]
+                else ["可依語氣重音搭配簡短重點字幕強化記憶點；若欲保留真人講者，可改採 pip_options 中任一畫中畫分層模式。"]
             )
         elif state == "low_composite":
             priority = "high" if dur >= 2 else "medium"
+            pip_options = None
             if has_30:
                 action_type = "cognitive_load_callout"
-                primary_edit = {
+                pip_options = _build_pip_options_bundle(float(s_t), float(e_t), dur)
+                card_edit = {
                     "strategy": "visual_summary_callout_preserve_aroll",
                     "concat_steps": [
                         {
@@ -898,6 +1192,15 @@ def build_concat_edit_guide(
                         }
                     ],
                 }
+                if pip_mode in pip_options:
+                    primary_edit = pip_options[pip_mode]
+                    fallback_edit = card_edit
+                else:
+                    primary_edit = card_edit
+                    fallback_edit = {
+                        "strategy": "optional_broll_cutaway",
+                        "note": "若創作者允許放寬 A-Roll 保留比例（rho_a），此區段亦可改切入 B-Roll 或選用 pip_options。",
+                    }
             elif has_29 and not has_qc:
                 action_type = "audio_emphasis"
                 primary_edit = {
@@ -922,6 +1225,10 @@ def build_concat_edit_guide(
                     ],
                     "audio_tip": "可於此時間點插入短促提示音效（SFX）補足語調重音。",
                 }
+                fallback_edit = {
+                    "strategy": "optional_broll_cutaway",
+                    "note": "若創作者允許放寬 A-Roll 保留比例（rho_a），此區段亦可改切入 B-Roll。",
+                }
             else:
                 action_type = "visual_rhythm_punch_in"
                 primary_edit = {
@@ -937,19 +1244,21 @@ def build_concat_edit_guide(
                         }
                     ],
                 }
-            fallback_edit = {
-                "strategy": "optional_broll_cutaway",
-                "note": "若創作者允許放寬 A-Roll 保留比例（rho_a），此區段亦可改切入 B-Roll。",
-            }
+                fallback_edit = {
+                    "strategy": "optional_broll_cutaway",
+                    "note": "若創作者允許放寬 A-Roll 保留比例（rho_a），此區段亦可改切入 B-Roll。",
+                }
             enhancements = ["維持人聲清晰，避免背景音效蓋過講解重點。"]
         else:
             # `feature_issue` with genuine local issues remaining
             min_local_z = min((float(it.get("z_score", 0.0)) for it in filtered_issues), default=0.0)
             priority = "medium" if (dur >= 2 or min_local_z <= -1.5) else "low"
+            pip_options = None
 
             if has_30:
                 action_type = "cognitive_load_callout"
-                primary_edit = {
+                pip_options = _build_pip_options_bundle(float(s_t), float(e_t), dur)
+                card_edit = {
                     "strategy": "keyword_callout_card",
                     "concat_steps": [
                         {
@@ -970,6 +1279,15 @@ def build_concat_edit_guide(
                         }
                     ],
                 }
+                if pip_mode in pip_options:
+                    primary_edit = pip_options[pip_mode]
+                    fallback_edit = card_edit
+                else:
+                    primary_edit = card_edit
+                    fallback_edit = {
+                        "strategy": "split_clip_and_transform",
+                        "note": "亦可於起訖點執行 clips_split 後對中間段設定 clip_transform(scale=1.06)，或改採 pip_options。",
+                    }
             elif has_29 and not has_vis and not has_qc:
                 action_type = "audio_emphasis"
                 primary_edit = {
@@ -992,6 +1310,10 @@ def build_concat_edit_guide(
                             },
                         }
                     ],
+                }
+                fallback_edit = {
+                    "strategy": "split_clip_and_transform",
+                    "note": "亦可於起訖點執行 clips_split 後對中間段設定 clip_transform(scale=1.06)。",
                 }
             elif has_vis:
                 action_type = "local_color_grade"
@@ -1024,6 +1346,10 @@ def build_concat_edit_guide(
                         }
                     ],
                 }
+                fallback_edit = {
+                    "strategy": "split_clip_and_transform",
+                    "note": "亦可於起訖點執行 clips_split 後對中間段設定 clip_transform(scale=1.06)。",
+                }
             else:
                 action_type = "visual_rhythm_punch_in"
                 primary_edit = {
@@ -1044,14 +1370,13 @@ def build_concat_edit_guide(
                         }
                     ],
                 }
-
-            fallback_edit = {
-                "strategy": "split_clip_and_transform",
-                "note": "亦可於起訖點執行 clips_split 後對中間段設定 clip_transform(scale=1.06)。",
-            }
+                fallback_edit = {
+                    "strategy": "split_clip_and_transform",
+                    "note": "亦可於起訖點執行 clips_split 後對中間段設定 clip_transform(scale=1.06)。",
+                }
             enhancements = []
 
-        raw_actions.append({
+        action_item = {
             "start_sec": float(s_t),
             "end_sec": float(e_t),
             "duration_sec": dur,
@@ -1066,7 +1391,10 @@ def build_concat_edit_guide(
             "primary_edit": primary_edit,
             "fallback_edit": fallback_edit,
             "optional_enhancements": enhancements,
-        })
+        }
+        if pip_options is not None:
+            action_item["pip_options"] = pip_options
+        raw_actions.append(action_item)
 
     # Sort chronologically and assign action IDs
     raw_actions.sort(key=lambda x: (x["start_sec"], x["end_sec"], 0 if x["priority"] == "high" else 1))
@@ -1113,7 +1441,7 @@ def build_concat_edit_guide(
             broll_sec_mask[t_i] = True
 
     return {
-        "schema_version": "reels-concat-guide/1.0",
+        "schema_version": "reels-concat-guide/1.1",
         "target_editor": "concat",
         "purpose": "以多模態 Transformer 診斷與 GOOD 基準 Z-score 結果作為 Concat AI 剪輯決策參考之一（須與實片畫面、口播文意及創作者美感合併考量）。",
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -1142,6 +1470,7 @@ def build_concat_edit_guide(
                 "composite_threshold": threshold,
                 "feature_z_threshold": feat_threshold,
                 "global_promote_ratio": global_promote_ratio,
+                "preferred_pip_mode": pip_mode,
             },
             "executive_summary": "".join(summary_parts),
         },
@@ -1150,9 +1479,9 @@ def build_concat_edit_guide(
             "recommended_workflow": [
                 "1. 先呼叫 `timeline_read` 取得現有軌道（tracks）、主片 clipId、起始時間與長度，以及素材庫（media bin）。",
                 "2. 若 `global_adjustments.video_grade.recommended` 或 `audio_mastering.recommended` 為 true，優先使用 `clip_update` 對主片套用保守全片調色與人聲響度基準。",
-                "3. 依 `timeline_actions` 由高優先序（high -> medium -> low）與時間順序逐項檢查；優先處理 `hook_reinforcement` 與 `broll_cutaway`，並保留 `keep_aroll_anchors` 區段。",
+                "3. 依 `timeline_actions` 由高優先序（high -> medium -> low）與時間順序逐項檢查；優先處理 `hook_reinforcement` 與 `broll_cutaway`，並視構圖需求參考 `pip_layering_recipes` 與 `pip_options`（置於人像前、夾於人像與原背景間、或人像去背縮小置角落＋插圖當背景），同時保留 `keep_aroll_anchors` 區段。",
                 "4. 若套用 `effect_layer_add`，務必接續對回傳的 `createdId` 呼叫 `clip_update` 寫入目標參數。",
-                "5. 關鍵段落剪輯完成後呼叫 `preview_frame` 抽樣檢查文字排版與色彩自然度，確認無誤再 `project_save`。",
+                "5. 關鍵段落剪輯完成後呼叫 `preview_frame` 抽樣檢查人像去背邊緣、文字排版與色彩自然度，確認無誤再 `project_save`。",
             ],
             "concat_conventions": {
                 "timeline_units": "start / duration / time 皆為時間軸秒數（seconds）",
@@ -1160,14 +1489,25 @@ def build_concat_edit_guide(
                 "text_offsetY_unit": "title_add 的 `offsetY` 為畫面高度比例，0 為正中、負數向上、正數向下（建議安全避開底部字幕區 0.30~0.42）",
                 "temperature_direction": "concat.adjust 與 concat.white-balance 的 `temperature` 基準為 6500K；低於 6500K 偏暖、高於 6500K 偏冷",
                 "effect_layer_note": "effect_layer_add 會以套件預設值建立圖層，自訂參數需用 clip_update 更新該圖層的 videoEffects / filters",
+                "cutout_capability": {
+                    "model": "rvm-mobilenetv3.onnx（Concat 內建 AI 人像前後景分離）",
+                    "tool": "edit_apply",
+                    "command_template": {
+                        "op": "setClipCutout",
+                        "clipId": "<clipId>",
+                        "cutout": {"mode": "auto", "subject": "person", "feather": 0.01},
+                    },
+                    "related_tools": ["clip_frame (framing='fill'|'fit')", "clip_masks (rectangle/circle + roundness)", "clip_transform (scale, offsetX, offsetY)"],
+                },
                 "verified_effect_catalog": CONCAT_EFFECT_CATALOG,
             },
             "safety_guardrails": [
-                "開場 0–2 秒優先保留講者臉部畫面，避免全螢幕 B-Roll 蓋過真人建立信任感。",
+                "開場 0–2 秒優先保留講者臉部畫面，避免全螢幕 B-Roll 蓋過真人建立信任感；若需開場配圖，優先使用 sandwich_behind_person 將插圖夾於去背人像後方。",
                 "調色與銳化建議循序微調，避免過曝、膚色過橘或銳化出現白邊。",
-                "B-Roll 覆蓋片段預設應 `muted: true`，以免背景環境音干擾口播主音軌。",
+                "B-Roll／PiP／去背人像分身片段預設應 `muted: true`，僅保留底層連續 A-Roll 的主音軌以免雙重回音。",
             ],
         },
+        "pip_layering_recipes": _build_pip_layering_recipes(),
         "global_adjustments": {
             "video_grade": video_grade_block,
             "audio_mastering": audio_mastering_block,
@@ -1193,6 +1533,7 @@ def convert_diagnostic_json_to_concat_guide(
     diagnostic_json_path: Path | str,
     out_path: Path | str | None = None,
     global_promote_ratio: float = 0.70,
+    pip_mode: str = "auto",
 ) -> Path:
     """Convert an existing `*_diagnostic.json` file into a `*_concat_guide.json` file."""
     in_path = Path(diagnostic_json_path)
@@ -1220,6 +1561,7 @@ def convert_diagnostic_json_to_concat_guide(
         face_valid_mask=None,
         z_mat=None,
         global_promote_ratio=global_promote_ratio,
+        pip_mode=pip_mode,
     )
 
     with open(target_path, "w", encoding="utf-8") as f:
@@ -1240,12 +1582,20 @@ def main():
         default=0.70,
         help="將全片性視覺/音訊瑕疵自動提升為全域調整的時長比例門檻 (預設 0.70)",
     )
+    parser.add_argument(
+        "--pip-mode",
+        type=str,
+        choices=list(VALID_PIP_MODES),
+        default="auto",
+        help="指定預設畫中畫與人像前後景分離模式 (預設 auto)",
+    )
     args = parser.parse_args()
 
     out_file = convert_diagnostic_json_to_concat_guide(
         diagnostic_json_path=args.diagnostic_json,
         out_path=args.out,
         global_promote_ratio=args.global_promote_ratio,
+        pip_mode=args.pip_mode,
     )
     with open(out_file, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -1253,7 +1603,7 @@ def main():
     ga = data["global_adjustments"]
     print("=" * 80)
     print(f"[+] Concat AI 剪輯指引已產生: {out_file}")
-    print(f"    預測分級: {data['transformer_summary']['predicted_tier']}")
+    print(f"    預測分級: {data['transformer_summary']['predicted_tier']} | PiP 模式: {args.pip_mode}")
     print(
         f"    全域調色: {'建議' if ga['video_grade']['recommended'] else '略過'} | "
         f"全片音訊: {'建議' if ga['audio_mastering']['recommended'] else '略過'} | "

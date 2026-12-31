@@ -1,0 +1,112 @@
+\documentclass[11pt, a4paper]{article}
+
+% --- Essential Packages ---
+\usepackage[a4paper, top=2.1cm, bottom=2.1cm, left=2.2cm, right=2.2cm]{geometry}
+\usepackage{amsmath, amsfonts, amssymb}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[round,semicolon,authoryear]{natbib}
+\usepackage{setspace}
+\setstretch{1.12}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+
+% --- Font Setup (Compatible with XeLaTeX / LuaLaTeX / pdflatex) ---
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+  \usepackage[english]{babel}
+  \babelfont{rm}{Noto Sans}
+\fi
+
+% --- Title and Author Metadata ---
+\title{\textbf{\Large Videolytics-Health: Multimodal Measurement and Prediction of Engagement in Healthcare Talking-Head Videos}}
+\author{\textbf{}}
+\date{}
+
+\begin{document}
+
+\maketitle
+\vspace{-1.2em}
+
+\textbf{Introduction.} On short-video platforms, accurate health and nutrition content is often outperformed by less reliable but more engaging videos. 
+Because the quality of health advice is difficult for viewers to verify, it functions as credence goods~\citep{darby1973free,dulleck2006doctors}, and audiences instead judge credibility from cues they can observe: how a speaker looks, sounds and presents.
+Many experts, however, focus on content at the expense of delivery, and their dense monologues can overload viewers and prompt them to scroll away. 
+Existing studies of influencer videos largely rely on facial expressions to predict sales or engagement, at the level of whole videos or minute-level intervals~\citep{bharadwaj2022livestream,holiday2023multimodal,meng2026emotional}. Multimodal approaches go further: \citet{luo2024multimodal} fuse transcript, facial and vocal features to measure sellers' trustworthiness in live-streaming commerce, showing that cross-modal interdependencies matter. However, such work targets commercial selling at the session level and treats the visual channel as the face alone and coarsely. To address this gap, we introduce \textbf{Videolytics-Health}, a multimodal framework that measures healthcare influencers' delivery cues second by second and links them to viewer engagement. 
+The framework integrates three modalities: visual features (facial expressions, visual scene content and lighting), acoustic features (vocal and background sound), and spoken text features. 
+Building on this framework, we develop a pre-release diagnostic tool that predicts how engagement for each second of a video, provides recommendations for each modality, and recommends where to insert B-roll cutaways to sustain attention.
+
+
+
+\textbf{Data Collection.} A corpus of $N = 3{,}000$ talking-head Reels on health and nutrition was curated from $174$ Instagram influencers. Candidate accounts were filtered for self-claimed healthcare professionals (clinical physicians, dietitians, and nutritionists), follower count ($\ge 1{,}000$ followers), and prior reel volume ($\ge 10$ posts). Within each candidate account, Reels were filtered for posting date (between September 1, 2025 and October 1, 2026), active audio streams (non-silent), human facial presence ($\ge 40\%$ of frames), and healthcare content relevance verified by an LLM. 
+
+All videos were standardized to a canonical $720 \times 1280$ vertical viewport via aspect-preserving scaling and symmetric zero-padding. Engagement metrics including plays ($\text{Plays}_i$), likes ($\text{Likes}_i$), comments ($\text{Comments}_i$), and shares ($\text{Shares}_i$) were extracted for performance evaluation. 
+
+\textbf{Data Evaluation.} To eliminate follower-size bias, we construct a composite engagement index:
+\begin{equation}
+    Y_i = 0.45\cdot Z\!\left(\ln(1 + \text{Plays}_i)\right) + 0.55\cdot Z\!\left(\ln(1 + \text{Likes}_i + 3\cdot\text{Comments}_i + 5\cdot\text{Shares}_i)\right),
+\end{equation}
+assigning higher weights to active user endorsements in line with user-generated media engagement hierarchies~\citep{shao2009media}. Here, $Z(\cdot)$ denotes z-score normalization. We regress $Y_i$ on standardized log-follower count $x_i = Z(\ln(1 + \text{Followers}_i))$ and its quadratic term $x_i^2$ via ordinary least squares to extract scale-debiased residuals $e_i = Y_i - \hat{Y}_i$. Finally, $Z(e_i)$ is mapped via percentile ranking onto a $[0, 100]$ video quality score $Q_i$. Based on $Q_i$, the $N = 3{,}000$ videos are partitioned into \textsc{Good} (top $25\%$, $n = 750$), \textsc{Neutral} (middle $50\%$, $n = 1{,}500$), and \textsc{Bad} (bottom $25\%$, $n = 750$) for classfication.
+
+\textbf{Visual Modality.} The visual modality consists of microscopic facial kinematics and macroscopic lighting/color features. To measure subtle facial movements, we align $468$ facial landmarks using stable cranial reference points. Skin deformation on each small triangular mesh facet $T_k$ is modeled as an affine mapping $f_t(z) = \alpha_k(t)z + \beta_k(t)\bar{z} + \gamma_k(t)$, yielding the complex Beltrami coefficient $\mu(T_k, t) = \beta_k(t)/\alpha_k(t)$ ($|\mu| < 1$) and the pose-invariant Teichm\"uller distortion $d_T(T_k, t)$:
+\begin{equation}
+d_T(T_k, t) = \frac{1}{2}\ln K(T_k, t), \quad\text{where}\quad K(T_k, t) = \frac{1 + |\mu(T_k, t)|}{1 - |\mu(T_k, t)|}.
+\end{equation}
+Across five anatomical regions $r \in \{\text{brow}, \text{eye}, \text{naso}, \text{mouth}, \text{global}\}$ (brow/forehead, periorbital eyes, nasolabial fold, mouth/zygomaticus, and global face), we compute the regional mean ($\mu_r^{\text{mean}}(t)$, $d_{T,r}^{\text{mean}}(t)$) and 90th-percentile peak ($\mu_r^{\text{P90}}(t)$, $d_{T,r}^{\text{P90}}(t)$) within each 1-second window $t$, yielding $20$ regional facial features. Macroscopically, the visual stream extracts $8$ per-second lighting and color features, including opponent-channel colorfulness $C_{\text{color}}(t)$, skin complexion warmth $W_{\text{skin}}(t)$, facial root-mean-square contrast $\sigma_{\text{face}}(t)$, and foreground--background luminance separation $C_{\text{fg}}(t)$ (alongside global luminance, sharpness, saturation, and global contrast). Implementation details are provided in the repository cited in the Appendix.
+
+\textbf{Acoustic and Spoken Text Modalities.} Speakers often conflate intentional rhetorical pauses with background noise. To align feature extraction with auditory perception, $16\,\text{kHz}$ speech is transformed into log-mel spectrograms, encoded via a channel-adapted ResNet-18 backbone into $\mathbf{A}_{\text{texture}}(t)$, and physically gated by normalized vocal-band energy $E_{\text{core}}(t)$:
+\begin{equation}
+\mathbf{a}(t) = \mathbf{A}_{\text{texture}}(t) \odot \frac{E_{\text{core}}(t) - \min(E_{\text{core}})}{\max(E_{\text{core}}) - \min(E_{\text{core}}) + \epsilon},
+\end{equation}
+where $\odot$ denotes element-wise multiplication. Concurrently, verbatim transcripts generated via SenseVoice-Small are aligned to each second $t$ and encoded into contextual embeddings $\mathbf{l}(t)$ to evaluate semantic saliency and cognitive load. Rather than feeding high-dimensional embeddings directly into the sequence model, this dual-stream pipeline distills five compact second-level acoustic--semantic channels: (1) mean prosodic engagement energy $\bar{E}_{\text{pros}}$, (2) localized acoustic saliency pulse $P_{\text{sal}}(t)$, (3) time-varying semantic intensity $I_{\text{sem}}(t)$, (4) opening 5-second hook semantic intensity $H_{\text{sem}}^{(5)}$, and (5) prosodic pacing dispersion $\sigma_{\text{pros}}$ across the video. Implementation details are provided in the repository cited in the Appendix.
+
+\textbf{Cross-Modal Transformer.} Modality-specific trajectories ($8$ visual, $20$ facial QC, and $5$ acoustic--semantic features; $33$ dimensions total) are linearly projected, concatenated into a shared $d$-dimensional embedding $\mathbf{X} \in \mathbb{R}^{T \times d}$, and encoded via a multi-head self-attention Transformer:
+\begin{equation}
+\mathbf{Z} = \operatorname{Softmax}\left(\frac{\mathbf{Q}\mathbf{K}^\top}{\sqrt{d_h}}\right)\mathbf{V}.
+\end{equation}
+Temporal average pooling aggregates the contextualized sequence $\mathbf{Z}$ into a video-level representation for quality tier classification, while frame-level attention weights highlight low-engagement segments for prescriptive video improvement recommendations, including B-roll nudging.
+
+\textbf{Diagnosing Delivery Lapses and Recommending B-Roll.} Each channel $j \in \{1,\dots,33\}$ at second $t$ is standardized against the \textsc{Good}-tier baseline $(\mu_j^{\text{good}}, \sigma_j^{\text{good}})$ and polarity-aligned via $z_j(t) = d_j (x_j(t) - \mu_j^{\text{good}}) / \sigma_j^{\text{good}}$, where $d_j \in \{+1, -1\}$ accounts for metric directionality (e.g., penalizing excessive facial contrast). Channels with $z_j(t) < -1.0$ trigger localized editing cues ranked by $w_j(-1.0 - z_j(t))$, using normalized modality weights $w_j$ ($\sum w_j = 1$; split $0.32$ acoustic--semantic, $0.32$ visual, and $0.36$ facial ROI). The composite score $S(t) = \sum_{j=1}^{33} w_j \operatorname{clip}(z_j(t), -3, 3)$ flags weak segments ($S(t) < -0.35$) with cutaway gain $g(t) = \max(0, -0.35 - S(t))$. Given a creator-specified minimum A-roll ratio $\rho_A$, dynamic programming selects non-overlapping B-roll windows $\{[s_k, e_k)\}$ maximizing $\sum_{k}\sum_{t=s_k}^{e_k-1} g(t)$ subject to user-defined rules, such as window length $e_k - s_k \in [2, 5]\,\text{s}$, inter-cutaway gap $s_{k+1} - e_k \ge 3\,\text{s}$, and hook protection $s_1 > 2\,\text{s}$, etc.
+
+\textbf{Cross-Modal Regressions.} To validate cross-modal alignment prior to feature-level attribution, we measure the Semantic--Expression Peak Coincidence Rate—the proportion of high-saliency spoken semantic peak seconds accompanied by concurrent facial micro-expression bursts—and find that \textsc{Good} videos exhibit significantly stronger temporal synchronization than \textsc{Bad} videos ($0.4835 \pm 0.1800$ vs. $0.4637 \pm 0.1885$, $t = +2.09, p = 0.037$, Mann--Whitney $p = 0.007$), with natural expressive follow-through ($+0.16\,\text{s}$ vs. $-0.06\,\text{s}$ optimal audiovisual lag, where speech slightly leads facial peaks). Next, joint trimodal OLS regressions of the unimodal features across $N = 3{,}000$ videos (Table~\ref{tab:ea_trimodal}, full data will be provided upon request for minimizing pages) quantify each feature's distinct behavioral contribution across commonly used engagement ratios (view-to-follower $\text{VFR}$, engagement-to-view $\text{ERV}$, comment-to-like $\text{CLR}$, share-to-view $\text{SRV}$, and share-to-like $\text{SLR}$). Highlights of the results include: (i) warm skin tone ($W_{\text{skin}}$) consistently elevates all engagement dimensions; (ii) deliberative commenting ($\text{CLR}$) is driven by nasolabial micro-strain and steady vocal pacing; and (iii) actionable sharing ($\text{SRV}$/$\text{SLR}$) relies on a strong 5-second semantic hook while penalizing unmediated full-video semantic density, empirically motivating B-roll cognitive nudges.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Multi-modal Regressions ($\beta_{\text{std}}$, All $\text{VIF} \le 2.55$; $^{***}p<0.001$, $^{**}p<0.01$, $^{*}p<0.05$)}
+\label{tab:ea_trimodal}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Predictor} & \textbf{VIF} & \textbf{Quality ($Q_i$)} & \textbf{$\ln(1+\text{VFR})$} & \textbf{$\ln(1+\text{ERV})$} & \textbf{$\ln(1+\text{CLR})$} & \textbf{$\ln(1+\text{SRV})$} & \textbf{$\ln(1+\text{SLR})$} \\
+\midrule
+Skin Warmth ($W_{\text{skin}}$) & $1.15$ & $+0.1565^{***}$ & $+0.0770^{***}$ & $+0.0785^{***}$ & $+0.0859^{***}$ & $+0.0859^{***}$ & $+0.0710^{***}$ \\
+Hook Face RMS Contrast ($\sigma_{\text{face}}^{\text{hook}}$) & $1.02$ & $-0.0649^{***}$ & $-0.0361^{*}$ & $-0.0900^{***}$ & $+0.0923^{***}$ & $-0.0933^{***}$ & $-0.0835^{***}$ \\
+Hook Colorfulness ($C_{\text{color}}^{\text{hook}}$) & $1.12$ & $+0.0609^{**}$ & $+0.0462^{*}$ & $-0.0155$ & $-0.0001$ & $+0.0536^{**}$ & $+0.0313$ \\
+Prosodic Dispersion ($\sigma_{\text{pros}}$) & $1.09$ & $-0.0710^{***}$ & $+0.0053$ & $-0.0211$ & $-0.1101^{***}$ & $-0.0546^{**}$ & $-0.0463^{*}$ \\
+Hook Semantic Intensity ($H_{\text{sem}}^{(5)}$) & $2.38$ & $+0.0729^{**}$ & $-0.0007$ & $+0.0438$ & $+0.0175$ & $+0.1295^{***}$ & $+0.1030^{***}$ \\
+Mean Semantic Intensity ($\bar{S}_{\text{sem}}$) & $2.36$ & $-0.0428$ & $+0.0193$ & $-0.0095$ & $-0.0403$ & $-0.0918^{**}$ & $-0.0940^{**}$ \\
+Nasolabial Dynamic Rate ($d_{T,\text{naso}}^{\text{mean}}$) & $1.67$ & $+0.0545^{*}$ & $-0.0038$ & $+0.0344$ & $+0.1220^{***}$ & $+0.0461^{*}$ & $+0.0393$ \\
+Eye Dynamic Rate ($d_{T,\text{eye}}^{\text{mean}}$) & $2.04$ & $-0.0426$ & $-0.0274$ & $-0.0618^{**}$ & $-0.0434$ & $-0.0735^{**}$ & $-0.0516^{*}$ \\
+\midrule
+\textbf{Model $R^2$ / $F$-stat} & --- & $0.0539$ / $13.82^{***}$ & $0.0157$ / $3.75^{***}$ & $0.0213$ / $5.67^{***}$ & $0.0462$ / $12.16^{***}$ & $0.0392$ / $9.92^{***}$ & $0.0246$ / $5.68^{***}$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Prediction Prototype, Contributions, and Limitations.} As an end-to-end pre-release diagnostic tool, our 33-dimensional Multimodal Self-Attention Transformer ($2{,}400$ train / $600$ test split) achieves $53.33\%$ out-of-sample three-tier classification accuracy using audiovisual and geometric cues alone—a $+20.00$ percentage-point improvement over the $33.33\%$ random-guessing baseline.
+
+\textbf{Videolytics-Health} provides a multimodal measurement of delivery in health influencers' talking-head videos and makes three contributions to digital health communication: (i) it replaces pose-sensitive 2D facial landmarks with pose-aligned quasi-conformal differentials that quantify subtle facial deformations independent of head movement; (ii) it identifies the coincidence of semantic and expressive peaks, and penalties for excessive semantic density, as distinct predictors of algorithmic reach, discussion and sharing; and (iii) it introduces a second-by-second video audit that detects delivery lapses and recommends B-roll insertions, translating retrospective analytics into actionable pre-release guidance. Finally, two limitations warrant consideration: observational engagement metrics remain partially confounded by exogenous topic trends, posting schedules, and opaque platform recommendation algorithms, and our current findings reflect retrospective behavioral associations rather than causal field validation of video edit and B-roll insertion interventions.
+
+\textbf{Appendix.} For the computational details of the features, please refer to \textit{https://videolytics-appendix.netlify.app}.
+
+References available upon request owing to space constraints.
+
+\bibliographystyle{plainnat}   % or the style your template uses
+\bibliography{references}      % your .bib file name, without ".bib"
+\end{document}

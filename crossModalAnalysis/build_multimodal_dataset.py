@@ -23,7 +23,10 @@ Anatomical ROI Pooling & Multimodal Feature Sequence Builder for Transformer
 import os
 import json
 import time
+import shutil
+import tempfile
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -37,6 +40,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from config import (
     NEW_REELS_DIR,
     DATA_PROC_DIR,
+    CROSS_MODAL_PROC_DIR,
     DEFAULT_REELS_CLASS_JSON,
     VIDEO_PROC_DIR,
     AUDIO_PROC_DIR,
@@ -121,6 +125,67 @@ def build_triangle_roi_masks(canonical_triangles: np.ndarray) -> dict[str, np.nd
 # ---------------------------------------------------------------------------
 # 3. 單支影片多模態時序特徵抽取與 ROI Pooling
 # ---------------------------------------------------------------------------
+def summarize_qc_roi_timeseries(qc_seq: np.ndarray, qc_valid_mask: np.ndarray) -> dict:
+    """依據對齊後的 (T, 20) QC 張量與 (T,) 有效遮罩計算單片 ROI 彙總指標"""
+    summary = {
+        "qc_valid_seconds": int(np.sum(qc_valid_mask)),
+        "qc_valid_ratio": round(float(np.mean(qc_valid_mask)), 4) if len(qc_valid_mask) > 0 else 0.0,
+    }
+    valid_indices = np.where(qc_valid_mask > 0.5)[0]
+    for r_idx, r_name in enumerate(ROI_NAMES):
+        base = r_idx * 4
+        if len(valid_indices) > 0:
+            mu_mean_series = qc_seq[valid_indices, base]
+            mu_p90_series = qc_seq[valid_indices, base + 1]
+            dt_mean_series = qc_seq[valid_indices, base + 2]
+            dt_p90_series = qc_seq[valid_indices, base + 3]
+
+            summary[f"qc_{r_name}_mu_mean"] = round(float(np.mean(mu_mean_series)), 6)
+            summary[f"qc_{r_name}_mu_std"] = round(float(np.std(mu_mean_series, ddof=1)) if len(valid_indices) > 1 else 0.0, 6)
+            summary[f"qc_{r_name}_mu_p90_mean"] = round(float(np.mean(mu_p90_series)), 6)
+            summary[f"qc_{r_name}_dt_mean"] = round(float(np.mean(dt_mean_series)), 6)
+            summary[f"qc_{r_name}_dt_std"] = round(float(np.std(dt_mean_series, ddof=1)) if len(valid_indices) > 1 else 0.0, 6)
+            summary[f"qc_{r_name}_dt_p90_mean"] = round(float(np.mean(dt_p90_series)), 6)
+        else:
+            for k in ["mu_mean", "mu_std", "mu_p90_mean", "dt_mean", "dt_std", "dt_p90_mean"]:
+                summary[f"qc_{r_name}_{k}"] = 0.0
+
+    return summary
+
+
+def read_json_safe(path: Path, max_retries: int = 4) -> dict | None:
+    """安全讀取 UTF-8 JSON 檔（支援 Google Drive 暫態 I/O 重試）"""
+    if not path.exists():
+        return None
+    for attempt in range(1, max_retries + 1):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, PermissionError):
+            if attempt == max_retries:
+                return None
+            time.sleep(0.4 * attempt)
+        except Exception:
+            return None
+    return None
+
+
+def save_npz_safe(target_path: Path, max_retries: int = 5, **arrays) -> None:
+    """先寫入本機暫存檔再複製至目標路徑（支援 Google Drive 暫態 I/O 重試）"""
+    target_path = Path(target_path)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_file = Path(tmp_dir) / target_path.name
+        np.savez_compressed(tmp_file, **arrays)
+        for attempt in range(1, max_retries + 1):
+            try:
+                shutil.copy2(tmp_file, target_path)
+                return
+            except (OSError, PermissionError):
+                if attempt == max_retries:
+                    raise
+                time.sleep(0.5 * attempt)
+
+
 def pool_qc_to_roi_timeseries(
     qc_json_path: Path,
     duration_sec: int,
@@ -200,45 +265,21 @@ def pool_qc_to_roi_timeseries(
                 qc_seq[s, :] = np.array(row_feats, dtype=np.float32)
                 qc_valid_mask[s] = 1.0
 
-    # 計算整部影片的 ROI 彙總指標（僅對有效人臉秒數求平均與標準差）
-    summary = {
-        "qc_valid_seconds": int(np.sum(qc_valid_mask)),
-        "qc_valid_ratio": round(float(np.mean(qc_valid_mask)), 4),
-    }
-    valid_indices = np.where(qc_valid_mask > 0.5)[0]
-    for r_idx, r_name in enumerate(ROI_NAMES):
-        base = r_idx * 4
-        if len(valid_indices) > 0:
-            mu_mean_series = qc_seq[valid_indices, base]
-            mu_p90_series = qc_seq[valid_indices, base + 1]
-            dt_mean_series = qc_seq[valid_indices, base + 2]
-            dt_p90_series = qc_seq[valid_indices, base + 3]
-
-            summary[f"qc_{r_name}_mu_mean"] = round(float(np.mean(mu_mean_series)), 6)
-            summary[f"qc_{r_name}_mu_std"] = round(float(np.std(mu_mean_series, ddof=1)) if len(valid_indices) > 1 else 0.0, 6)
-            summary[f"qc_{r_name}_mu_p90_mean"] = round(float(np.mean(mu_p90_series)), 6)
-            summary[f"qc_{r_name}_dt_mean"] = round(float(np.mean(dt_mean_series)), 6)
-            summary[f"qc_{r_name}_dt_std"] = round(float(np.std(dt_mean_series, ddof=1)) if len(valid_indices) > 1 else 0.0, 6)
-            summary[f"qc_{r_name}_dt_p90_mean"] = round(float(np.mean(dt_p90_series)), 6)
-        else:
-            for k in ["mu_mean", "mu_std", "mu_p90_mean", "dt_mean", "dt_std", "dt_p90_mean"]:
-                summary[f"qc_{r_name}_{k}"] = 0.0
-
+    summary = summarize_qc_roi_timeseries(qc_seq, qc_valid_mask)
     return qc_seq, qc_valid_mask, summary
 
 
-def load_visual_timeseries(cl_json_path: Path, duration_sec: int) -> tuple[np.ndarray, dict]:
+def load_visual_timeseries(
+    cl_json_path: Path,
+    duration_sec: int,
+    preloaded_data: dict = None,
+) -> tuple[np.ndarray, dict]:
     """讀取 `*_color_lighting.json` 並對齊至 (T, 8) 視覺光影張量"""
     vis_seq = np.zeros((duration_sec, len(VISUAL_FEATURE_KEYS)), dtype=np.float32)
     vis_summary = {}
 
-    if not cl_json_path.exists():
-        return vis_seq, vis_summary
-
-    try:
-        with open(cl_json_path, "r", encoding="utf-8") as f:
-            cl_data = json.load(f)
-    except Exception:
+    cl_data = preloaded_data if preloaded_data is not None else read_json_safe(cl_json_path)
+    if not cl_data:
         return vis_seq, vis_summary
 
     ts_list = cl_data.get("second_level_time_series", [])
@@ -258,18 +299,17 @@ def load_visual_timeseries(cl_json_path: Path, duration_sec: int) -> tuple[np.nd
     return vis_seq, vis_summary
 
 
-def load_audio_timeseries(audio_json_path: Path, duration_sec: int) -> tuple[np.ndarray, dict]:
+def load_audio_timeseries(
+    audio_json_path: Path,
+    duration_sec: int,
+    preloaded_data: dict = None,
+) -> tuple[np.ndarray, dict]:
     """讀取 `*_audio_saliency.json` 並對齊至 (T, 5) 聲學語意張量"""
     aud_seq = np.zeros((duration_sec, len(AUDIO_FEATURE_KEYS)), dtype=np.float32)
     aud_summary = {}
 
-    if not audio_json_path.exists():
-        return aud_seq, aud_summary
-
-    try:
-        with open(audio_json_path, "r", encoding="utf-8") as f:
-            aud_data = json.load(f)
-    except Exception:
+    aud_data = preloaded_data if preloaded_data is not None else read_json_safe(audio_json_path)
+    if not aud_data:
         return aud_seq, aud_summary
 
     ts_list = aud_data.get("second_by_second_metrics", [])
@@ -337,6 +377,143 @@ def get_pytorch_dataset_class():
     return TrustLensMultimodalDataset
 
 
+def process_single_video(
+    idx: int,
+    v_info: dict,
+    reels_root: Path,
+    roi_masks: dict[str, np.ndarray],
+    force_recompute_qc: bool = False,
+):
+    """執行單支影片的多模態序列載入、QC 重用檢查與安全寫入（Thread-safe）"""
+    acc_id = str(v_info.get("account_id", "")).strip()
+    vid_id = str(v_info.get("video_id", "")).strip()
+    loc_name = str(v_info.get("local_index_name", "")).strip()
+    tier = str(v_info.get("video_classification", "neutral")).lower().strip()
+
+    acc_dir = reels_root / acc_id
+    if not acc_dir.exists():
+        return idx, "skipped", None, None, None, False
+
+    stem = loc_name if (loc_name and (acc_dir / f"{loc_name}_qc.json").exists()) else vid_id
+    qc_path = acc_dir / f"{stem}_qc.json"
+    cl_path = acc_dir / f"{stem}_color_lighting.json"
+    aud_path = acc_dir / f"{stem}_audio_saliency.json"
+
+    if not qc_path.exists():
+        return idx, "skipped", None, None, None, False
+
+    # 僅讀取一次音訊與視覺 JSON，同時取得 duration_sec 與序列資料
+    aud_data = read_json_safe(aud_path)
+    cl_data = read_json_safe(cl_path)
+
+    duration_sec = 0
+    for d_tmp, k_dur in ((aud_data, "duration_seconds"), (cl_data, "duration_sec")):
+        if isinstance(d_tmp, dict):
+            try:
+                duration_sec = max(duration_sec, int(round(float(d_tmp.get(k_dur, 0)))))
+            except Exception:
+                pass
+
+    if duration_sec <= 0:
+        q_tmp = read_json_safe(qc_path)
+        if isinstance(q_tmp, dict):
+            try:
+                duration_sec = max(1, int(q_tmp.get("total_transitions", 1)) + 1)
+            except Exception:
+                duration_sec = 1
+        else:
+            duration_sec = 1
+
+    vis_seq, vis_sum = load_visual_timeseries(cl_path, duration_sec, preloaded_data=cl_data)
+    aud_seq, aud_sum = load_audio_timeseries(aud_path, duration_sec, preloaded_data=aud_data)
+
+    npz_path = acc_dir / f"{stem}_multimodal_seq.npz"
+    qc_seq = None
+    qc_mask = None
+    qc_sum = None
+    qc_source = "computed"
+    old_vis_matches = False
+    old_aud_matches = False
+
+    if not force_recompute_qc and npz_path.exists():
+        for attempt in range(1, 5):
+            try:
+                with np.load(npz_path) as old_npz:
+                    files = set(old_npz.files)
+                    if "qc_roi_seq" in files and "qc_valid_mask" in files:
+                        cand_qc = old_npz["qc_roi_seq"]
+                        cand_mask = old_npz["qc_valid_mask"]
+                        expected_qc_shape = (duration_sec, len(ROI_NAMES) * 4)
+                        expected_mask_shape = (duration_sec,)
+                        if (
+                            cand_qc.shape == expected_qc_shape
+                            and cand_mask.shape == expected_mask_shape
+                            and np.all(np.isfinite(cand_qc))
+                            and np.all(np.isfinite(cand_mask))
+                        ):
+                            qc_seq = cand_qc.astype(np.float32).copy()
+                            qc_mask = cand_mask.astype(np.float32).copy()
+                            qc_sum = summarize_qc_roi_timeseries(qc_seq, qc_mask)
+                            qc_source = "reused"
+                            if "visual_seq" in files:
+                                old_vis = old_npz["visual_seq"]
+                                old_vis_matches = (
+                                    old_vis.shape == vis_seq.shape
+                                    and np.allclose(old_vis, vis_seq, rtol=1e-5, atol=1e-6)
+                                )
+                            if "audio_seq" in files:
+                                old_aud = old_npz["audio_seq"]
+                                old_aud_matches = (
+                                    old_aud.shape == aud_seq.shape
+                                    and np.allclose(old_aud, aud_seq, rtol=1e-5, atol=1e-6)
+                                )
+                break
+            except (OSError, PermissionError):
+                if attempt < 4:
+                    time.sleep(0.4 * attempt)
+                else:
+                    qc_seq = None
+            except Exception:
+                qc_seq = None
+                break
+
+    if qc_seq is None:
+        qc_seq, qc_mask, qc_sum = pool_qc_to_roi_timeseries(qc_path, duration_sec, roi_masks)
+        qc_source = "computed"
+
+    existing_matches = (qc_source == "reused") and old_vis_matches and old_aud_matches
+    wrote_npz = False
+    if not existing_matches:
+        save_npz_safe(
+            npz_path,
+            qc_roi_seq=qc_seq,
+            visual_seq=vis_seq,
+            audio_seq=aud_seq,
+            qc_valid_mask=qc_mask,
+        )
+        wrote_npz = True
+
+    sample_meta = {
+        "account_id": acc_id,
+        "video_id": vid_id,
+        "video_stem": stem,
+        "tier": tier,
+        "video_quality_score": float(v_info.get("video_quality_score") or 0.0),
+        "raw_residual": float(v_info.get("raw_residual") or 0.0),
+        "VFR": float(v_info.get("VFR") or 0.0),
+        "ERV": float(v_info.get("ERV") or 0.0),
+        "CLR": float(v_info.get("CLR") or 0.0),
+        "SRV": float(v_info.get("SRV") or 0.0),
+        "SLR": float(v_info.get("SLR") or 0.0),
+        "duration_sec": duration_sec,
+        "has_visual": cl_data is not None,
+        "has_audio": aud_data is not None,
+        "npz_path": str(npz_path.resolve()),
+    }
+    tab_row = {**sample_meta, **qc_sum, **vis_sum, **aud_sum}
+    return idx, "ok", sample_meta, tab_row, qc_source, wrote_npz
+
+
 # ---------------------------------------------------------------------------
 # 5. 批次建構主流程
 # ---------------------------------------------------------------------------
@@ -345,8 +522,10 @@ def build_multimodal_dataset(
     class_json_path: str,
     output_dir: str,
     max_videos: int = None,
+    force_recompute_qc: bool = False,
+    workers: int = 8,
 ):
-    from compute_qc_deformation import get_canonical_triangles
+    from videoProcessing.compute_qc_deformation import get_canonical_triangles
 
     os.makedirs(output_dir, exist_ok=True)
     reels_root = Path(reels_dir)
@@ -361,105 +540,72 @@ def build_multimodal_dataset(
     if max_videos is not None:
         videos_list = videos_list[:max_videos]
 
+    workers = max(1, int(workers))
     print("=" * 90)
     print("🚀 【Multimodal ROI Pooling & 時序特徵對齊建構引擎 (Transformer Ready)】")
     print(f"  - 影片特徵根目錄:   {reels_root}")
     print(f"  - 標籤與指標來源:   {class_json_path}")
     print(f"  - 輸出彙總目錄:     {output_dir}")
-    print(f"  - 目標處理影片數:   {len(videos_list)}")
-    print("=" * 90 + "\n")
+    print(f"  - 目標處理影片數:   {len(videos_list)} | 並行執行緒: {workers}")
+    print("=" * 90 + "\n", flush=True)
 
     canonical_triangles = get_canonical_triangles()
     roi_masks = build_triangle_roi_masks(canonical_triangles)
     for r_name, r_mask in roi_masks.items():
         print(f"  • ROI [{r_name:<18}]: 包含 {int(np.sum(r_mask)):>3} 個三角形面片")
-    print("-" * 90)
+    print("-" * 90, flush=True)
 
-    manifest_samples = []
-    tabular_rows = []
+    results = []
     skipped_missing = 0
+    reused_qc_count = 0
+    computed_qc_count = 0
+    wrote_npz_count = 0
+    skipped_unchanged_npz = 0
+    done_count = 0
+    total_target = len(videos_list)
     start_t = time.time()
 
-    for idx, v_info in enumerate(videos_list, start=1):
-        acc_id = str(v_info.get("account_id", "")).strip()
-        vid_id = str(v_info.get("video_id", "")).strip()
-        loc_name = str(v_info.get("local_index_name", "")).strip()
-        tier = str(v_info.get("video_classification", "neutral")).lower().strip()
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [
+            executor.submit(
+                process_single_video,
+                idx,
+                v_info,
+                reels_root,
+                roi_masks,
+                force_recompute_qc,
+            )
+            for idx, v_info in enumerate(videos_list, start=1)
+        ]
+        for fut in as_completed(futures):
+            idx, status, sample_meta, tab_row, qc_source, wrote_npz = fut.result()
+            done_count += 1
+            if status == "skipped":
+                skipped_missing += 1
+            else:
+                results.append((idx, sample_meta, tab_row))
+                if qc_source == "reused":
+                    reused_qc_count += 1
+                else:
+                    computed_qc_count += 1
+                if wrote_npz:
+                    wrote_npz_count += 1
+                else:
+                    skipped_unchanged_npz += 1
 
-        acc_dir = reels_root / acc_id
-        if not acc_dir.exists():
-            skipped_missing += 1
-            continue
+            if done_count % 100 == 0 or done_count == total_target:
+                elapsed = time.time() - start_t
+                rate = done_count / elapsed if elapsed > 0 else 0.0
+                print(
+                    f"  進度: [{done_count}/{total_target}] ({elapsed:.1f}s, {rate:.2f} vid/s) | "
+                    f"QC重算: {computed_qc_count}, QC重用: {reused_qc_count} | "
+                    f"寫入: {wrote_npz_count}, 略過未變更: {skipped_unchanged_npz}, 缺失: {skipped_missing}",
+                    flush=True,
+                )
 
-        # 定位檔案前綴 (優先 local_index_name 如 video_001，次選 video_id)
-        stem = loc_name if (loc_name and (acc_dir / f"{loc_name}_qc.json").exists()) else vid_id
-        qc_path = acc_dir / f"{stem}_qc.json"
-        cl_path = acc_dir / f"{stem}_color_lighting.json"
-        aud_path = acc_dir / f"{stem}_audio_saliency.json"
-
-        if not qc_path.exists():
-            skipped_missing += 1
-            continue
-
-        # 決定統一時間軸長度 T (秒)
-        duration_sec = 0
-        for p_check, k_dur in [(aud_path, "duration_seconds"), (cl_path, "duration_sec")]:
-            if p_check.exists():
-                try:
-                    with open(p_check, "r", encoding="utf-8") as f:
-                        d_tmp = json.load(f)
-                    duration_sec = max(duration_sec, int(round(float(d_tmp.get(k_dur, 0)))))
-                except Exception:
-                    pass
-
-        if duration_sec <= 0:
-            try:
-                with open(qc_path, "r", encoding="utf-8") as f:
-                    q_tmp = json.load(f)
-                duration_sec = max(1, int(q_tmp.get("total_transitions", 1)) + 1)
-            except Exception:
-                duration_sec = 1
-
-        # 1. 提取三模態對齊時間序列
-        qc_seq, qc_mask, qc_sum = pool_qc_to_roi_timeseries(qc_path, duration_sec, roi_masks)
-        vis_seq, vis_sum = load_visual_timeseries(cl_path, duration_sec)
-        aud_seq, aud_sum = load_audio_timeseries(aud_path, duration_sec)
-
-        # 2. 儲存單片壓縮多模態張量 (.npz)
-        npz_path = acc_dir / f"{stem}_multimodal_seq.npz"
-        np.savez_compressed(
-            npz_path,
-            qc_roi_seq=qc_seq,
-            visual_seq=vis_seq,
-            audio_seq=aud_seq,
-            qc_valid_mask=qc_mask,
-        )
-
-        # 3. 寫入 Manifest 與表格彙總列
-        sample_meta = {
-            "account_id": acc_id,
-            "video_id": vid_id,
-            "video_stem": stem,
-            "tier": tier,
-            "video_quality_score": float(v_info.get("video_quality_score") or 0.0),
-            "raw_residual": float(v_info.get("raw_residual") or 0.0),
-            "VFR": float(v_info.get("VFR") or 0.0),
-            "ERV": float(v_info.get("ERV") or 0.0),
-            "CLR": float(v_info.get("CLR") or 0.0),
-            "SRV": float(v_info.get("SRV") or 0.0),
-            "SLR": float(v_info.get("SLR") or 0.0),
-            "duration_sec": duration_sec,
-            "has_visual": cl_path.exists(),
-            "has_audio": aud_path.exists(),
-            "npz_path": str(npz_path.resolve()),
-        }
-        manifest_samples.append(sample_meta)
-
-        tab_row = {**sample_meta, **qc_sum, **vis_sum, **aud_sum}
-        tabular_rows.append(tab_row)
-
-        if idx % 250 == 0 or idx == len(videos_list):
-            print(f"  進度: [{idx}/{len(videos_list)}] ({time.time() - start_t:.1f}s) | 已封裝: {len(manifest_samples)} 支")
+    results.sort(key=lambda item: item[0])
+    manifest_samples = [item[1] for item in results]
+    tabular_rows = [item[2] for item in results]
 
     # 4. 儲存全庫 Manifest JSON 與 Tabular CSV
     qc_col_names = []
@@ -492,6 +638,8 @@ def build_multimodal_dataset(
     print("\n" + "=" * 90)
     print("🎉 多模態 ROI Pooling 與時序對齊建構完成！")
     print(f"  • 成功封裝樣本數:   {len(manifest_samples)} 支 (略過缺失: {skipped_missing})")
+    print(f"  • QC 來源統計:      新算 {computed_qc_count} 支 / 重用既有 .npz {reused_qc_count} 支")
+    print(f"  • .npz 寫入統計:    實際寫入 {wrote_npz_count} 支 / 略過未變更 {skipped_unchanged_npz} 支")
     print(f"  • Transformer 清單: {os.path.abspath(manifest_path)}")
     print(f"  • 計量/表格特徵表:  {os.path.abspath(csv_path)}")
     print("=" * 90)
@@ -509,10 +657,21 @@ if __name__ == "__main__":
     parser.add_argument(
         "--out_dir",
         type=str,
-        default=str(DATA_PROC_DIR / "multimodal_dataset"),
+        default=str(CROSS_MODAL_PROC_DIR / "multimodal_dataset"),
         help="輸出 Manifest 與彙總 CSV 目錄",
     )
     parser.add_argument("--max_videos", type=int, default=None, help="限制處理影片數 (測試用)")
+    parser.add_argument(
+        "--force_recompute_qc",
+        action="store_true",
+        help="強制重讀所有 *_qc.json 重算 QC ROI 序列（預設會重用既有合法 .npz 的 qc_roi_seq）",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=8,
+        help="並行 I/O 執行緒數 (預設 8)",
+    )
     args = parser.parse_args()
 
     build_multimodal_dataset(
@@ -520,4 +679,6 @@ if __name__ == "__main__":
         class_json_path=args.class_json,
         output_dir=args.out_dir,
         max_videos=args.max_videos,
+        force_recompute_qc=args.force_recompute_qc,
+        workers=args.workers,
     )

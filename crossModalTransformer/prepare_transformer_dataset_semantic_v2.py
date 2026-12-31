@@ -19,6 +19,8 @@ import json
 import math
 import os
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
@@ -147,14 +149,29 @@ def build_json_indices(reels_dir: Path, class_json_path: Path):
     return audio_idx, sem_idx, stem_map
 
 
+def read_json_safe(path: Path, max_retries: int = 4) -> dict | None:
+    if path is None or not path.exists():
+        return None
+    for attempt in range(1, max_retries + 1):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, PermissionError):
+            if attempt == max_retries:
+                return None
+            time.sleep(0.4 * attempt)
+        except Exception:
+            return None
+    return None
+
+
 def extract_aud_13_and_sem_29(audio_path: Path | None, sem_path: Path | None, target_t: int):
     """Align per-second 13D audio/semantic sequence to target_t and extract 29D summary + num_clauses."""
     aud_13 = np.zeros((target_t, len(AUD_13_V2_KEYS)), dtype=np.float32)
     sem_29_dict = {}
     num_clauses = 0.0
 
-    if audio_path is not None and audio_path.exists():
-        adata = json.loads(audio_path.read_text(encoding="utf-8"))
+    adata = read_json_safe(audio_path) if audio_path is not None else None
+    if adata is not None:
         sbs = adata.get("second_by_second_metrics", [])
         for idx, row in enumerate(sbs):
             sec = int(round(safe_float(row.get("second", idx), float(idx))))
@@ -171,8 +188,8 @@ def extract_aud_13_and_sem_29(audio_path: Path | None, sem_path: Path | None, ta
         if isinstance(sm.get("semantic_summary_features"), dict):
             sem_29_dict = sm["semantic_summary_features"]
 
-    if sem_path is not None and sem_path.exists():
-        sdata = json.loads(sem_path.read_text(encoding="utf-8"))
+    sdata = read_json_safe(sem_path) if sem_path is not None else None
+    if sdata is not None:
         num_clauses = safe_float(sdata.get("num_clauses", 0.0), 0.0)
         if not sem_29_dict and isinstance(sdata.get("summary_features"), dict):
             sem_29_dict = sdata["summary_features"]
@@ -305,7 +322,8 @@ def main():
     feature_names_33d = VIS_8_COLS + ROI_20_COLS + AUD_5_V2_KEYS
     feature_names_41d = VIS_8_COLS + ROI_20_COLS + AUD_13_V2_KEYS
 
-    for rec in base_records:
+    def _upgrade_one(pair):
+        idx, rec = pair
         acc = str(rec["account_id"]).lower().strip()
         vid = str(rec["video_id"]).lower().strip()
         loc = stem_map.get((acc, vid), "")
@@ -313,10 +331,6 @@ def main():
 
         a_path = next((audio_idx.get((acc, s)) for s in cands if audio_idx.get((acc, s))), None)
         s_path = next((sem_idx.get((acc, s)) for s in cands if sem_idx.get((acc, s))), None)
-        if a_path is not None:
-            matched_audio += 1
-        if s_path is not None:
-            matched_sem += 1
 
         ts_old = rec["time_series"].numpy().astype(np.float32)
         T = int(ts_old.shape[0])
@@ -324,7 +338,6 @@ def main():
         qc_20 = ts_old[:, 8:28]
 
         aud_13, sem_29, num_clauses = extract_aud_13_and_sem_29(a_path, s_path, target_t=T)
-
         ts_33_v2 = np.hstack([vis_8, qc_20, aud_13[:, :5]]).astype(np.float32)
         ts_41_v2 = np.hstack([vis_8, qc_20, aud_13]).astype(np.float32)
 
@@ -342,8 +355,6 @@ def main():
             duration=T,
             num_clauses=num_clauses,
         )
-        if derived_names_ref is None:
-            derived_names_ref = derived_names
 
         new_rec = {
             "account_id": rec["account_id"],
@@ -357,12 +368,28 @@ def main():
             "global_semantic_29d": torch.tensor(sem_29, dtype=torch.float32),
             "global_derived_features": torch.tensor(derived_arr, dtype=torch.float32),
             "semantic_29d_names": SEMANTIC_29D_KEYS,
-            "derived_feature_names": derived_names_ref,
+            "derived_feature_names": derived_names,
             "feature_names": feature_names_33d,
             "feature_names_41d": feature_names_41d,
             "modality_dims": {"vis_dim": 8, "geom_dim": 20, "aud_dim": 5},
             "modality_dims_41d": {"vis_dim": 8, "geom_dim": 20, "aud_dim": 13},
         }
+        return idx, new_rec, (a_path is not None), (s_path is not None), derived_names
+
+    print("[*] Upgrading records via 8-thread parallel I/O...", flush=True)
+    results = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for fut in as_completed([ex.submit(_upgrade_one, pair) for pair in enumerate(base_records)]):
+            results.append(fut.result())
+    results.sort(key=lambda x: x[0])
+
+    for _idx, new_rec, has_a, has_s, d_names in results:
+        if has_a:
+            matched_audio += 1
+        if has_s:
+            matched_sem += 1
+        if derived_names_ref is None:
+            derived_names_ref = d_names
         upgraded_records.append(new_rec)
 
     # Sanity verification

@@ -17,14 +17,17 @@
 
 **Reels-Analyzer** 是一個針對**繁體中文健康／營養／醫學科普類 Instagram Reels（單人對鏡口播短影音）**打造的多模態數據蒐集、計量經濟去偏誤標籤、跨模態統計分析、深度學習建模與逐秒創作診斷系統。
 
-- **資料集規模**：174 個 IG 帳號、3,000 支標準化短影音（`720×1280` 補黑邊對齊），經 OLS 粉絲規模殘差估值法去偏誤分級：
-  - `good`（Top 25%）：750 支
-  - `neutral`（Middle 50%）：1,500 支
-  - `bad`（Bottom 25%）：750 支
-- **全量時序特徵（33 維逐秒張量 `(T, 33)`）**：`8` 維宏觀視覺光影 + `20` 維臉部準共形 ROI 形變（5 區 × 4 統計量）+ `5` 維聲學與語意特徵。
-- **Transformer 關鍵實驗進度**：
-  - 三分類（33 維 `V8+Q20+A5` → 剪枝為 14 維 `V7+Q2+A5`，見 `crossModalTransformer/feature_pruning_33d/`）：Val Acc 由 `53.17%` 提升至 `53.83%`，Macro-F1 由 `0.4432` 提升至 `0.4710`。
-  - 二分類（GOOD vs. BAD，14 維精簡模型，見 `crossModalTransformer/pruned_binary_14d/`）：Val Acc `72.67%`、ROC-AUC `0.7683`、F1 `0.7248`。
+- **資料集規模**：174 個 IG 帳號、3,369 支標準化短影音（`720×1280` 補黑邊對齊，含 `2026-10-02` 至 `10-31` 新增 `369` 支），經 OLS 粉絲規模殘差估值法去偏誤分級（$R^2 = 40.42\%$）：
+  - `good`（Top 25%）：843 支
+  - `neutral`（Middle 50%）：1,683 支
+  - `bad`（Bottom 25%）：843 支
+- **全量時序特徵（33 維／41 維逐秒張量）**：`8` 維宏觀視覺光影 + `20` 維臉部準共形 ROI 形變（5 區 × 4 統計量）+ `5` 維（或 Semantic v2 擴展 `13` 維）聲學與語意特徵。
+- **Transformer 關鍵實驗進度（全庫 `N = 3,369`）**：
+  - 33 維三分類診斷模型（`transformer_engine_all_features/`）：Val Acc `52.67%`、Val Loss `0.9877`。
+  - 14 維二分類精簡模型（GOOD vs. BAD，`1,686` 支，`pruned_binary_14d/`）：Val Acc `72.49%`、ROC-AUC `0.8047`、F1 `0.7438`、Val Loss `0.5857`。
+  - Enhanced Hybrid Semantic v2（`semantic_v2_experiments/`）：
+    - 三分類（`E5_hybrid_22d_full_global`）：80/20 Holdout Single `55.64%` / Macro-F1 `0.5288`（3-Seed Ens `54.90%` / `0.5149`）；5-Fold Video-CV `55.74%` / F1 `0.5181`；5-Fold Account-Group CV `50.73%` / F1 `0.3470`。
+    - 二分類（`E6_hybrid_41d_full_global`）：80/20 Holdout Single `76.63%` / AUC `0.8304`（3-Seed Ens `76.33%` / AUC `0.8426` / F1 `0.7403`；`E5` Single `77.22%` / F1 `0.7660`）；5-Fold Video-CV `74.26%` / AUC `0.8167` / F1 `0.7414`；5-Fold Account-Group CV `63.05%` / AUC `0.6805` / F1 `0.6264`。
 
 | 模組目錄 | 職責與核心技術 | 關鍵檔案 |
 | :--- | :--- | :--- |
@@ -54,12 +57,17 @@
 - [x] **Semantic v2 非破壞性資料集建置、3 分類／二分類對照與增強版混合 Transformer 訓練**：建立 `crossModalTransformer/semantic_v2_experiments/`（`prepare_transformer_dataset_semantic_v2.py`、`benchmark_semantic_v2.py`、`train_enhanced_transformer_v2.py`），在不改動原有 `D:\NewReels` 視音訊庫與既有模型下，完成 80/20 Holdout、5-Fold Video-CV 與 5-Fold Account-Group CV 全面對照。
 - [x] **全庫時間升冪重新編號遷移與每月增量爬蟲升級**：以 `dataProcessing/reindex_videos_ascending.py` 將 174 帳號、3,000 支影片全面改為時間升冪（`video_001` 最舊 → `video_N` 最新，同步所有媒體檔、表頭、JSON、8 份有效 CSV 與 3 份 `.pt`）；並升級 `dataCurator/` 為支援 `--month YYYY-MM`、`onlyPostsNewerThan`、`skipPinnedPosts`、`scrape_state.json` 去重記憶與升冪追加之每月增量採集引擎。
 - [x] **Semantic v2 三模態計量迴歸、Exact Shapley $R^2$ 與非線性排列貢獻度分析**：以 `crossModalAnalysis/analyze_tri_modal_semantic_v2.py` 重算 Semantic v2 Mask-Aware 視聽同步並整合四大模態共 40 個無共線性指標（最高 Centered VIF = `7.58`），完成 6 大應變數之 HC3 OLS、Pratt %／半偏 $\Delta R^2$、創作者內固定效應（FE）、Exact Shapley $R^2$ 拆解與 5-Fold OOF `HistGradientBoosting` 排列重要度分析，成果存於 `crossModalAnalysis/tri_factor_results_semantic_v2/`。
-- [x] **新增 Concat AI 剪輯指引 JSON 匯出與轉換引擎（`crossModalTransformer/concat_edit_guide.py`）**：將 `diagnose_reel_video.py` 的 Transformer 分級、GOOD-tier Z-score 診斷與 DP B-Roll 切鏡排程轉譯為對齊本地 `concat` 剪輯軟體 MCP 工具與套件參數上限的 `*_concat_guide.json`（`schema_version: "reels-concat-guide/1.0"`），支援全片視音訊問題自動升格去重、安全參數映射、時序行動與 A-Roll 保留亮點，並整合至 `diagnose_reel_video.py` 預設輸出流程。
+- [x] **新增 Concat AI 剪輯指引 JSON 匯出與轉換引擎（`crossModalTransformer/concat_edit_guide.py`）**：將 `diagnose_reel_video.py` 的 Transformer 分級、GOOD-tier Z-score 診斷與 DP B-Roll 切鏡排程轉譯為對齊本地 `concat` 剪輯軟體 MCP 工具與套件參數上限的 `*_concat_guide.json`（已升級至 `schema_version: "reels-concat-guide/1.1"`），支援全片視音訊問題自動升格去重、安全參數映射、時序行動、A-Roll 保留亮點，以及 3 種畫中畫與人像前後景分離模式（`overlay_front`、`sandwich_behind_person`、`corner_person_over_bg`，搭配 `setClipCutout`），並整合至 `diagnose_reel_video.py`（`--pip-mode`）。
 - [x] **建置 Google Colab 版影片診斷與互動式時間軸 GUI（`crossModalTransformer/diagnose_reels_colab.ipynb` & `colab_viewer.py`）**：產生輕量 GOOD-tier 基準快取 `good_tier_baseline.json`（750 支 GOOD 影片、47,625 幀），將 `diagnose_reel_video.py` 核心推論拆為可重複呼叫之 `diagnose_video()` API（`concat_edit_guide` 設為可選相依）並加入 Linux Noto CJK 字型設定；同時於 `colab_viewer.py` 建置無 Concat 相依的 6 分頁零 CDN HTML5 + Canvas 雙欄 GUI（含滑鼠懸停數值提示、點擊拖曳時間軸、每張圖表即時秒級讀數，以及「全 33 項特徵數值」單項放大時間線＋逐秒數值表），並支援匯出 `*_feature_timeline.csv` 與 `.zip` 完整報告。
+- [x] **完成投稿 *Information Systems Research* (ISR) 全長雙盲論文撰寫（`paper/main.tex`）**：以 `paper/main (short).tex` 的簡潔實務用語為基準，整合舊版 `paper/main.tex` 中的準共形幾何數學推導與視覺特徵公式，並匯整全庫最新實證數據（$N=3{,}000$ 描述統計與去偏殘差、468 點 FDR、Semantic v2 40 特徵與 Exact Shapley $R^2$ / 創作者內固定效應、33D/14D 與增強型混合 Transformer 交叉驗證，以及實例診斷示範），輸出符合 ISR 格式與雙盲規範之全長 `.tex` 文稿。
+
+- [x] **遷移 `config.py` 至 Google Drive 路徑並完成 `2026-10-02` 至 `2026-10-31` 全庫增量採集（+375 支合格影片）**：將 `config.py` 外部路徑常數由 `D:\...` 改指向 `G:\My Drive\IG reels samples\...`，恢復 Netlify `evaluate_reels` 端點，升級 `dataCurator/batch_scrape_and_curate.py` 支援 Google Drive 安全寫入／本機暫存轉檔與**兩階段省費 `sharesCount` 補抓**，完成 174/174 帳號全量增量更新（總數 `3,000 → 3,375` 支，Apify 月用量僅 `$11.0191 / $19.00`）。
+- [x] **完成新增 375 支影片之 6 份多模態 JSON 特徵萃取、品質門檻篩檢與自動淘汰重編（`3,375 → 3,369` 支）**：建立 `dataProcessing/process_new_reels_features.py`，以本機離線 `BGE-M3`（1024D CLS + `semantic_corpus_centroid.npy`）、ResNet-18 雙流音訊顯著性、MediaPipe 478 點剛體對齊與 Beltrami/Teichmüller QC 運算，完成 `369` 支合格新片之全部 6 份 JSON（`_transcript`、`_semantic`、`_audio_saliency`、`_color_lighting`、`_face_aligned`、`_qc`），自動移除並前移重編 `6` 支低人臉／低有效過渡影片。
+- [x] **重跑全庫 3,369 支 OLS 殘差分級與 `*_multimodal_seq.npz` 打包（同步 Semantic v2）**：執行 `dataProcessing/reels_classification.py`（`Good: 843` / `Neutral: 1,683` / `Bad: 843`、$R^2 = 40.42\%$），並升級 `crossModalAnalysis/build_multimodal_dataset.py`（修正匯入與預設輸出路徑、加入 8 執行緒並行 I/O、QC 重用與 Google Drive 重試寫入），全數更新 `3,369` 支 `.npz`、`multimodal_transformer_dataset_manifest.json` 與 `multimodal_video_level_summary.csv`。
+- [x] **合併全庫 3,369 支完成 Layer 1–4 下游重建、Semantic v2 多模態分析與全系列 Transformer 重訓**：新增 `audioProcessing/sync_audio_semantic_summaries.py`，並行化 `analyze_color_lighting.py`、`prepare_transformer_dataset_all_features.py`、`prepare_transformer_dataset_semantic_v2.py` 並同步更新 `good_tier_baseline.json`（`843` GOOD 影片、`54,343` 幀）；重跑 `analyze_tri_modal_semantic_v2.py`（`N = 3,361`, Max VIF `7.71`）與全套 Transformer（33D 三分類、14D 二分類、Semantic v2 Vanilla Benchmark 與 Enhanced Hybrid + 5-Fold Video/Creator CV）。
+- [x] **診斷工具預設切換新版 `best_enhanced_3class.pth` 並建置 Colab 月度增量採集至全流程重訓管線**：`diagnose_reel_video.py` 與 `diagnose_reels_colab.ipynb` 預設改接 `E5_hybrid_22d_full_global`（完整整合 SenseVoice + BGE-M3 CLS + ResNet-18 Semantic v2 + 172D 全片摘要，保留 `--model legacy` 與 33D Z-score 逐秒診斷／DP B-Roll／GUI）；`config.py` 升級跨平台與 `REELS_DRIVE_ROOT` 偵測；`benchmark_semantic_v2.py` 與 `train_enhanced_transformer_v2.py` 新增 CUDA GPU 加速模式；新增可斷點續跑之 `colab_monthly_update_and_retrain.ipynb`。
 
 ### 進行中／待辦與潛在後續任務
-- [ ] **將 Semantic v2 增強版 Transformer（或 14 維二分類模型）整合進診斷工具（視後續需求決定）**：目前 `crossModalTransformer/diagnose_reel_video.py` 仍載入舊版 33 維三分類模型（`transformer_engine_all_features/`），後續可視需求改接 `semantic_v2_experiments/best_enhanced_3class.pth` / `best_enhanced_binary.pth` 或 `pruned_binary_14d/`。
-- [ ] **將更新後的 `*_audio_saliency.json` 重新打包進 `*_multimodal_seq.npz`（視上游分析需求決定）**：Transformer 實驗已透過 `prepare_transformer_dataset_semantic_v2.py` 非破壞性對接 Semantic v2；若 `crossModalAnalysis/` 迴歸管線需同步採用新版 `*_audio_saliency.json`，屆時可執行 `crossModalAnalysis/build_multimodal_dataset.py`。
 - [ ] **微幅清理項目**：`crossModalTransformer/diagnostic_outputs/` 已於 `40f7c0e` 提交追蹤，視需要決定是否改納入 `.gitignore` 或清理。
 - [ ] **依最新 `prepare_transformer_dataset_all_features.py` 重建張量（如在新環境重跑時）**：已將輸出路徑修正為 `transformer_engine_all_features/`，若要在無既有 `.pt` 檔的新裝置重跑管線，直接執行即可對齊下游腳本。
 
@@ -75,14 +83,15 @@
 ### 路徑規範：`config.py` 為唯一事實來源
 所有腳本必須透過 `config.py` 引用路徑，**禁止在其他 `.py` 檔案中硬編碼 `D:\...` 或手動拼接共用資料路徑**：
 - **專案內部目錄常數**：`ROOT_DIR`、`ACCOUNT_DATA_DIR`、`REELS_DATA_DIR`、`ACCOUNT_PROC_DIR`、`VIDEO_PROC_DIR`、`AUDIO_PROC_DIR`、`DATA_PROC_DIR`、`CROSS_MODAL_PROC_DIR`、`TRANSFORMER_DIR`、`DATA_CURATOR_DIR`
-- **外部磁碟目錄常數**：
-  - `DEFAULT_REELS_DIR = Path(r"D:\NewReels")`
-  - `NEW_REELS_DIR = Path(r"D:\NewReels")`
-  - `NEW_REELS_DATA_DIR = Path(r"D:\reelsData")`
-  - `HF_MODELS_DIR = Path(r"D:\hf_models")`
+- **外部磁碟／雲端目錄常數（支援跨平台自動偵測與 `REELS_DRIVE_ROOT` 環境變數覆寫）**：
+  - `DRIVE_ROOT`：Windows 預設 `G:\My Drive\IG reels samples`，Linux/Colab 預設 `/content/drive/MyDrive/IG reels samples`
+  - `DEFAULT_REELS_DIR = DRIVE_ROOT / "NewReels"`
+  - `NEW_REELS_DIR = DRIVE_ROOT / "NewReels"`
+  - `NEW_REELS_DATA_DIR = DRIVE_ROOT / "reelsData"`
+  - `HF_MODELS_DIR = DRIVE_ROOT / "hf_models"`
 - **共用檔案常數**：`DEFAULT_REELS_CLASS_JSON`、`MODEL_FILE_NAME`、`CANONICAL_TRIANGLES_FILE`
 - **跨裝置切換提示**：若在其他電腦的媒體磁碟代號或路徑不同，**僅需修改 `config.py` 的外部路徑常數**即可套用至全專案。
-- **外置裝置說明（`D:\`）**：`D:\NewReels`、`D:\reelsData`、`D:\hf_models` 位於使用者的隨插即用外置硬碟；平常未插上時 `Test-Path D:\...` 為 `False` 屬正常現象，**切勿因此擅自修改 `config.py` 路徑**。
+- **雲端硬碟說明（`G:\My Drive\IG reels samples`）**：`NewReels` 與 `reelsData` 目前皆已掛載於 Google Drive（`174` 帳號資料夾／`174` 份 JSON）；`hf_models` 尚未建立於 `G:\My Drive\IG reels samples\` 下，執行需要本機 BGE-M3 的腳本前請先確認路徑是否已同步。
 
 ### 影片編號規則與每月增量更新指令
 - **時間升冪編號規範（自 2026-12-07 起）**：所有帳號影片一律依 `timestamp` **升冪排序**（`video_001` 為最早期影片，`video_N` 為最新影片）；每月增量新增之合格影片將接續 `video_{N+1:03d}` 往後遞增。
@@ -115,6 +124,287 @@
 ```
 
 ---
+
+### 2026-12-31 — 升級診斷工具為新版 `best_enhanced_3class.pth` 並完成 Colab 全流程月度更新＋GPU 重訓管線
+- **基準 Commit**：`92fec92`（接續 `2026-12-31` 全量 `3,369` 支重訓）
+- **完成項目**：
+  - **跨平台與 Colab 適配**：
+    - `config.py`：新增 `_resolve_drive_root()`，支援環境變數 `REELS_DRIVE_ROOT`、Windows `G:\My Drive\IG reels samples` 與 Linux/Colab `/content/drive/MyDrive/IG reels samples` 自動切換。
+    - `dataProcessing/process_new_reels_features.py`：支援檢查 `$HF_HOME` 與新增 `--allow-hf-download`（預設 `False`，Colab 啟用自動下載 `BAAI/bge-m3` 至 `HF_MODELS_DIR/bge-m3`，仍嚴格禁止退回 512D 備援）。
+    - `crossModalTransformer/benchmark_semantic_v2.py`：偵測到 CUDA 時改用單進程 GPU 訓練；CPU 則維持多進程並行（依核心數動態調整 `max_workers`）。
+    - `crossModalTransformer/train_enhanced_transformer_v2.py`：`EnhancedReelsTransformer.forward()` 新增選用 `return_attn=False` 參數以輸出 stride-2 注意力池化權重；偵測到 CUDA 時全自動啟用單進程 GPU 訓練（含 80/20 消融、3-Seed Ensemble 與 60-Fold CV）。
+  - **診斷工具預設切換新版 `best_enhanced_3class.pth`**：
+    - `crossModalTransformer/diagnose_reel_video.py`：新增 `extract_audio_semantic_v2_bundle()`（串接 SenseVoice / 自訂 `--transcript`、`estimate_single_video`、`analyze_transcript_semantics` BGE-M3 CLS + `semantic_corpus_centroid.npy`、`analyze_single_audio_with_local_transcript` ResNet-18），維持訓練／推論索引對齊（`aud_13_model` 供 `E5_hybrid_22d_full_global`、`aud_5_zero_based` 供 33D GOOD-tier Z-score 診斷）；輸出 `model_type`、`model_tag`、`predicted_quality_score`（輔助頭 0–100）與 `semantic_v2_summary`（29 項）；支援 `--model enhanced|legacy`、`--transcript`、`--allow-hf-download`，並於缺離線語意環境時優雅降級。
+    - `crossModalTransformer/diagnose_reels_colab.ipynb`：更新為預設 `enhanced` 模式（支援表單切換 `legacy`、貼上 `custom_transcript`、自動安裝 Semantic v2 相依與選用 Drive `HF_HOME` 快取）。
+  - **新建 Colab 月度增量採集至全流程重訓 Notebook**：建立根目錄 `colab_monthly_update_and_retrain.ipynb`（8 Cells，含 Colab Secrets 讀取 `APIFY_API_TOKEN`/`GITHUB_TOKEN`、每階段自動備份／還原 `IG reels samples/colab_repo_sync/`、Stage 1–6 全流程斷點續跑、T4/L4 GPU 重訓與選用 GitHub 推送）。
+- **主要異動檔案**：
+  - `config.py`
+  - `dataProcessing/process_new_reels_features.py`
+  - `crossModalTransformer/benchmark_semantic_v2.py`
+  - `crossModalTransformer/train_enhanced_transformer_v2.py`
+  - `crossModalTransformer/diagnose_reel_video.py`
+  - `crossModalTransformer/diagnose_reels_colab.ipynb`
+  - `colab_monthly_update_and_retrain.ipynb`（新增）
+  - `AGENTS.md`：更新第 2、3 節與本筆交接紀錄。
+- **驗證結果**：
+  - `py_compile` 全數 5 支 `.py` 通過（`exit code 0`）。
+  - `verify_enhanced_diag.py`（耗時 `3m58s`、`exit code 0`）：
+    - `config.py` Windows 預設 `G:\My Drive\IG reels samples`、`REELS_DRIVE_ROOT` 覆寫輸出 `/content/drive/MyDrive/IG reels samples/NewReels` 與 `.../hf_models`。
+    - `diagnose_reels_colab.ipynb`（`6 cells`）與 `colab_monthly_update_and_retrain.ipynb`（`8 cells`）所有 code cells 通過 Python AST 語法檢查。
+    - `EnhancedReelsTransformer(return_attn=True)` 通過前向維度驗證：`logits=(2,3), ord=(2,2), aux_q=(2,), attn_w=(2,10)`（all finite）。
+    - 實測 `00007n/video_001.mp4`（真實標籤：`good`, `quality_score=81.74`）：
+      - 新版 `enhanced`（`E5_hybrid_22d_full_global`，BGE-M3 CLS 32/32 句）：**`GOOD (Top 25%)`**、`Q=78.0/100`、`probs=[0.0362, 0.2841, 0.6797]`；`colab_viewer.render_colab_dashboard` 成功輸出 `213,959` 字元互動 HTML。
+      - 舊版 `legacy`（33D）：`BAD (Bottom 25%)`、`probs=[0.6960, 0.2700, 0.0340]`。
+- **給下一位 Agent 的交接備忘**：
+  - 若欲在 Google Colab 執行 `colab_monthly_update_and_retrain.ipynb` 或 `diagnose_reels_colab.ipynb`，需先將本次異動 `git push` 至 GitHub（或直接上傳整個專案至 Google Drive 並選 `source_mode="google_drive"`），並於 Colab Secrets 設定 `APIFY_API_TOKEN`。
+
+### 2026-12-31 — 合併 3,369 支全量資料重跑多模態計量／非線性分析與全系列 Transformer 重訓
+- **基準 Commit**：`92fec92`（接續 `2026-12-31` 全庫 `3,369` 支 `.npz` 打包與分類更新）
+- **完成項目**：
+  - **Layer 1 彙總表全量同步（`3,000 → 3,369`）**：
+    - 新增並執行 `audioProcessing/sync_audio_semantic_summaries.py`（8 執行緒並行讀取 `*_semantic.json` 與 `*_audio_saliency.json`，耗時 `381.2s`、`missing=0`）：更新 `semantic_features_summary.csv`（`3,369 × 34`）與 `dual_stream_audio_saliency_all_records.json`（`3,369` 筆）。
+    - 優化並執行 `videoProcessing/analyze_color_lighting.py`（`Agg` 無頭模式、`os.walk` 排除 `_quarantined*`、8 執行緒並行，耗時 `1m30s`）：更新 `visual_color_lighting_dataset.csv`（`3,369 × 44`）、報告與分佈圖。
+  - **Layer 2 `.pt` 資料集與基準快取重建（`3,369` 支、`0` non-finite）**：
+    - 優化並執行 `crossModalTransformer/prepare_transformer_dataset_all_features.py`（8 執行緒並行，`1m12s`）：產出 `transformer_multimodal_dataset_all_features.pt`（`3,369` 支全數來自 `.npz`，`29.59 MB`）。
+    - 重算 `crossModalTransformer/transformer_engine_all_features/good_tier_baseline.json`（`843` GOOD 影片、`54,343` 幀）。
+    - 優化並執行 `crossModalTransformer/prepare_transformer_dataset_semantic_v2.py`（8 執行緒並行，`1m13s`）：產出 `transformer_multimodal_dataset_semantic_v2.pt`（`3,369/3,369` 配對、`vis_qc_max_diff=0.0`、`82.14 MB`）。註：保留原本 1-based `second` 映射邏輯以便與先前 `3,000` 支基準公平對比。
+  - **Layer 3 Semantic v2 三模態計量迴歸、Exact Shapley $R^2$ 與非線性排列重要度（`analyze_tri_modal_semantic_v2.py`，耗時 `3m58s`）**：
+    - 修正報告標題硬編碼 `N = 2996` 為動態 `N`；`Sync v2` 有效樣本 `3,361/3,369`、40 無共線指標 Max Centered VIF = `7.71`。
+    - `video_quality_score` 40F $R^2 = 0.1181$（F 統計量 `11.55 → 12.52`），Exact Shapley $R^2$ 占比：`Audio_Semantic_v2: 60.2%`、`Visual: 34.6%`、`Facial_QC: 4.0%`、`CrossModal_Sync: 1.2%`。
+    - 非線性 5-Fold OOF `HistGradientBoosting`：`Quality R² = 0.1691`（原 `0.1680`）、`Video-CV AUC = 0.7677`（Acc `69.55%` vs `69.03%`）、**`Account-Group CV AUC = 0.6385`（Acc `60.31%`，較原 `0.6244` / `58.11%` 提升）**。
+  - **Layer 4 全系列 Transformer 重訓**：
+    - `train_transformer_all_features.py`（33D 三分類，`train=2,695 / val=674`）：最佳 Val Acc `52.67%`、Val Loss `0.9877`（原 `53.33%` / `1.1048`）。
+    - `train_transformer_lite_binary.py`（14D 二分類，`1,686` 支，`train=1,348 / val=338`）：最佳 Val Acc `72.49%`、**ROC-AUC `0.8047`**（原 `0.7683`）、**F1 `0.7438`**（原 `0.7248`）、Val Loss `0.5857`（原 `0.7117`）。
+    - `benchmark_semantic_v2.py`（`722.1s`）：3-Class `v2_vanilla_22d` Val Acc `53.41%`、`v2_vanilla_41d` Best Macro-F1 `0.4833`；Binary `v2_vanilla_binary_22d` Acc `73.67%` / AUC `0.8120`、`v2_vanilla_binary_41d` Acc `73.37%` / F1 `0.7321`。
+    - `train_enhanced_transformer_v2.py`（6 Workers，`5,484.7s`）：
+      - 80/20 Holdout 3-Class：`E5_hybrid_22d_full_global` Single `55.64%` / Macro-F1 `0.5288`；3-Seed Ens `54.90%` / `0.5149`。
+      - 80/20 Holdout Binary：`E5_hybrid_22d_full_global` Single `77.22%` / AUC `0.8247` / F1 `0.7660`；`E6_hybrid_41d_full_global` Single `76.63%` / AUC `0.8304` / F1 `0.7524`、**3-Seed Ens `76.33%` / AUC `0.8426` / F1 `0.7403`**。
+      - 5-Fold `video_5fold`：3-Class Enhanced `55.74%`（F1 `0.5181`）；Binary Enhanced `74.26%`（AUC `0.8167`, F1 `0.7414`）。
+      - 5-Fold `account_group_5fold`：3-Class Enhanced `50.73%`（F1 `0.3470`）；Binary Enhanced **`63.05%`**（**AUC `0.6805`**, F1 `0.6264`）。
+- **主要異動檔案**：
+  - `audioProcessing/sync_audio_semantic_summaries.py`（新增）、`semantic_features_summary.csv`、`dual_stream_audio_saliency_all_records.json`
+  - `videoProcessing/analyze_color_lighting.py`、`color_lighting_analysis/visual_color_lighting_*`
+  - `crossModalTransformer/prepare_transformer_dataset_all_features.py`、`prepare_transformer_dataset_semantic_v2.py`
+  - `crossModalTransformer/transformer_engine_all_features/{transformer_multimodal_dataset_all_features.pt,good_tier_baseline.json,best_reels_transformer.pth,transformer_norm_stats.json,training_history.json}`
+  - `crossModalTransformer/pruned_binary_14d/{best_pruned_binary_14d.pth,norm_stats_pruned_binary_14d.json,training_history_pruned_binary_14d.json}`
+  - `crossModalTransformer/semantic_v2_experiments/{transformer_multimodal_dataset_semantic_v2.pt,vanilla_v2_comparison.json,best_enhanced_3class.pth,best_enhanced_binary.pth,norm_stats_enhanced_*.json,semantic_v2_benchmark_report.json,semantic_v2_comparison.png}`
+  - `crossModalAnalysis/analyze_tri_modal_semantic_v2.py`、`tri_factor_results_semantic_v2/*`
+  - `AGENTS.md`：更新第 1、2 節與本筆交接紀錄。
+- **驗證結果**：
+  - `verify_retrain_3369.py`（耗時 `24s`、`exit code 0`）：全數 Layer 1 CSV/JSON `3,369` 筆、Layer 2 `.pt` `3,369` 支、Layer 3 三模態 6 檔齊全、4 顆 `.pth` 權重 `non_finite=0`（33D `43 keys`、14D `39 keys`、Enhanced 3-Class `89 keys`、Enhanced Binary `87 keys`）。
+- **給下一位 Agent 的交接備忘**：
+  - 全庫 `3,369` 支影片已貫通從基礎 6 JSON、`.npz`、Layer 1/2 彙總、Layer 3 多模態統計到 Layer 4 全部 Transformer 權重之完整更新；若後續需要將 `diagnose_reel_video.py` 升級改接 `semantic_v2_experiments/best_enhanced_3class.pth` / `best_enhanced_binary.pth` 或重新編譯論文更新 `N=3,369` 數據，可直接讀取上述最新產物。
+
+### 2026-12-31 — 重跑全庫 3,369 支 OLS 殘差分級與 `*_multimodal_seq.npz`（含 Semantic v2 同步更新）
+- **基準 Commit**：`92fec92`（接續 `2026-12-31` 6 檔特徵萃取）
+- **完成項目**：
+  - **重跑 `dataProcessing/reels_classification.py`**：針對 174 帳號、全庫 `3,369` 支影片（含新增 `369` 支 `2026-10-02` 至 `10-31` 合格影片）重新擬合 OLS 粉絲規模殘差模型，更新 `dataProcessing/reels_classification_summary.json`（`Good: 843` / `Neutral: 1,683` / `Bad: 843`、$\beta_1 = 0.6161$、$\beta_2 = 0.0415$、intercept $= -0.0415$、$R^2 = 40.42\%$）。
+  - **修復並優化 `crossModalAnalysis/build_multimodal_dataset.py`**：
+    - 修復 `from compute_qc_deformation import get_canonical_triangles` 匯入錯誤（改為 `from videoProcessing.compute_qc_deformation import get_canonical_triangles`）。
+    - 預設 `--out_dir` 修正為 `CROSS_MODAL_PROC_DIR / "multimodal_dataset"`（對齊下游消費端）。
+    - 抽出 `summarize_qc_roi_timeseries()` 並支援既有合法 `.npz` 重用 `qc_roi_seq` / `qc_valid_mask`（避免重讀 ~54 GB 未變動 `_qc.json`），同時重刷最新 `*_color_lighting.json` 與 Semantic v2 `*_audio_saliency.json`。
+    - 加入 `read_json_safe()`、`save_npz_safe()`（本機暫存 + Google Drive 5 次退避重試）、JSON 單次讀取快取、未變更 `.npz` 略過覆寫，以及 `--workers 8` `ThreadPoolExecutor` 並行 I/O（由單執行緒 ~0.51 vid/s 提升至 `3.65 vid/s`）。
+  - **完成全量 `3,369` 支打包與更新**（`--workers 8`，耗時 `15m24s`、`exit code 0`）：`QC重算: 332 / QC重用: 3,037`、`寫入: 3,040 / 略過未變更: 329`、`略過缺失: 0`（加上前一階段 pilot 與中止任務已完成的 `37` 支，全部 `369` 支新片與 `3,000` 支舊片均已更新至最新 Semantic v2）。
+- **主要異動檔案**：
+  - `dataProcessing/reels_classification_summary.json`：更新為 `3,369` 支 OLS 分級結果。
+  - `crossModalAnalysis/build_multimodal_dataset.py`：匯入與預設路徑修復、QC 重用、Google Drive 安全讀寫與 8 執行緒並行化。
+  - `crossModalAnalysis/multimodal_dataset/multimodal_transformer_dataset_manifest.json`：更新為 `3,369` 筆（路徑指向 `G:\My Drive\IG reels samples\NewReels`）。
+  - `crossModalAnalysis/multimodal_dataset/multimodal_video_level_summary.csv`：更新為 `3,369` 列 × `88` 欄。
+  - `G:\My Drive\IG reels samples\NewReels\<acc>\video_NNN_multimodal_seq.npz`：補齊 `369` 支新片 `.npz` 並將既有 `3,000` 支同步刷新至 Semantic v2 `audio_seq`。
+  - `AGENTS.md`：更新第 2 節與本筆交接紀錄。
+- **驗證結果**：
+  - 唯讀驗證腳本 `verify_mm_and_class.py`（耗時 `10s`、`exit code 0`）：
+    - `reels_classification_summary.json`：`videos=3369, accounts=174, tiers={'good': 843, 'neutral': 1683, 'bad': 843}, bad_entries=0`
+    - `multimodal_transformer_dataset_manifest.json`：`total_samples=3369, skipped_missing=0, len(samples)=3369, dup_keys=0, bad_prefix=0`
+    - `multimodal_video_level_summary.csv`：`rows=3369, cols=88, dup_keys=0, vis_whole_cols=16, aud_cols=9, missing_qc_ratio=0, missing_vis=0, missing_aud=0`
+    - `G:\My Drive` 掃描：`total_mp4=3369, total_npz=3369, missing_npz=0, orphan_npz=0, new_oct_count=369, old_count=3000`
+    - 深度張量驗證：`[new_oct_369] checked=369, errors=0, zero_qc=0, zero_vis=0, zero_aud=0`；`[random_old_30] checked=30, errors=0, zero_qc=0, zero_vis=0, zero_aud=0`
+    - Semantic v2 對齊抽檢（`00007n/video_001`）：`npz audio_seq[0] == json sbs[0]`（`max_abs_diff = 0.0`）
+- **給下一位 Agent 的交接備忘**：
+  - `3,369` 支影片的分類標籤、6 份基礎 JSON、`*_multimodal_seq.npz`、`multimodal_transformer_dataset_manifest.json` 與 `multimodal_video_level_summary.csv` 現已全部對齊至最新 Semantic v2 與 Google Drive 路徑；後續若需納入 10 月新片重訓 Transformer 或重跑迴歸分析，可直接接續執行下游腳本。
+
+### 2026-12-31 — 新增 375 支影片之 6 份多模態 JSON 特徵萃取、自動淘汰與前移重編（保留 369 支、全庫 3,369 支）
+- **基準 Commit**：`92fec92`（接續 `2026-12-30` 增量採集）
+- **完成項目**：
+  - **建立可續跑、含 6 關數值門檻與自動淘汰重編的管線**（`dataProcessing/process_new_reels_features.py`）：
+    - 嚴格強制載入本機離線 `BAAI/bge-m3` 完整權重快照（`~/.cache/huggingface/hub/models--BAAI--bge-m3/snapshots/5617a9f61b028005a4858fdac845db406aefb181`，`pooling=cls`）與 1024D `audioProcessing/semantic_corpus_centroid.npy`（絕不退回 512D char-ngram 備援）。
+    - 每支影片於本機暫存區複製並計算全部 6 份 JSON（`_transcript.json`、`_semantic.json`、`_audio_saliency.json`、`_color_lighting.json`、`_face_aligned.json`、`_qc.json`），6 關檢驗全數通過才以重試安全寫入複製至 `G:\My Drive\IG reels samples\NewReels\<acc>\`。
+    - 任一關卡失敗（空白／損毀音訊、語意 NaN/全零、`face_presence_ratio < 0.30`、QC `valid_transition_ratio < 0.25` 等）即刪除該影片所有檔案、將 `id`/`shortCode` 加入 `dataCurator/scrape_state.json` 的 `rejected_ids`，並依升冪順序將後續影片前移重編、同步更新本機與 Google Drive `reelsData/<acc>.json`。
+  - **完成 2 帳號 Pilot 驗證與 schema 比對**：`fit1world` + `drchangshinyu`（6 支）`6/6` 通過，且與既有 `00007n/video_001` 的全部 6 份 JSON 頂層欄位 100% 精確一致（`exact_keys=True`）。
+  - **全量執行 93 個帳號、375 支 `2026-10-02` 至 `10-31` 新影片**（耗時 `71.7` 分鐘、`exit code 0`）：保留 **`369`** 支、自動淘汰並重編 **`6`** 支：
+    - `@anminclinic/video_018`（`2026-10-08`, `DeOq7zIjLPe`）：`gate6_invalid_qc (vtr=0.21)`
+    - `@everydayhealth_tw/video_012`（`2026-10-06`, `DeJ800yib_f`）：`gate5_low_face_presence (ratio=0.06, aligned=26/464)`
+    - `@fitlo_health/video_023`（`2026-10-14`, `DeeRyRkzQ_v`）：`gate6_invalid_qc (vtr=0.24)`
+    - `@kn.way___/video_008`（`2026-10-08`, `DeO6EUXvkUb`）：`gate6_invalid_qc (vtr=0.24)`
+    - `@kt.nutrition.pilates/video_012`（`2026-10-04`, `DeEQ-A6tmP2`）：`gate6_invalid_qc (vtr=0.18)`
+    - `@kt.nutrition.pilates/video_015`（`2026-10-26`, `De86_I5BxUN`）：`gate6_invalid_qc (vtr=0.16)`
+- **主要異動檔案**：
+  - `dataProcessing/process_new_reels_features.py`：新增增量 6 檔特徵萃取、嚴格驗證與自動淘汰重編腳本。
+  - `dataProcessing/new_reels_feature_report.json`：完整保留／移除明細與指標統計報告。
+  - `dataCurator/scrape_state.json`、`dataCurator/curated_summary.json`：更新 `rejected_ids` 與全庫總數（`3,369`）。
+  - `reelsData/*.json`、`G:\My Drive\IG reels samples\reelsData/*.json`、`G:\My Drive\IG reels samples\NewReels\<acc>\video_NNN_*`：新增 `369 × 6 = 2,214` 份有效 JSON，移除 6 支異常影片並完成前移重編。
+  - `AGENTS.md`：更新第 2 節與本筆交接紀錄。
+- **驗證結果**：
+  - 全庫 `174` 帳號唯讀稽核（`exit code 0`）：
+    - `Total curated records: 3369 (new Oct 2-31: 369)`
+    - `Kept metric threshold violations: 0`
+    - `Duplicate global IDs: 0`、`Parity errors (loc vs GDrive): 0`、`Ascending timestamp errors: 0`、`Sequential video_NNN errors: 0`
+    - `Missing/tiny files across new reels (mp4+mp3+6 JSONs): 0`、`Orphaned video_NNN files (> account count): 0`
+    - 抽檢重編帳號 `@anminclinic` 最後一支 `video_020`：`_semantic.json`（`video_020.mp3`, BGE-M3 `8fdac845db406aefb181`）、`_face_aligned.json`（`video_020`, `fpr=0.8136`）、`_qc.json`（`source_file=video_020_face_aligned.json`）表頭皆正確同步。
+- **給下一位 Agent 的交接備忘**：
+  - 全庫目前共 `3,369` 支影片且所有新增 `369` 支均已齊備 6 份標準特徵 JSON；但下游彙總流程（`reels_classification.py` 重算 OLS 殘差分級、`build_multimodal_dataset.py` 打包 `*_multimodal_seq.npz`、以及更新各彙總 CSV／`dual_stream_audio_saliency_all_records.json`）尚未重跑，可視後續建模需求接續執行。
+
+### 2026-12-30 — 遷移 `config.py` 至 Google Drive、修復 Netlify 審核端點並完成 `2026-10-02` 至 `10-31` 全庫增量採集（+375 支）
+- **基準 Commit**：`92fec92`
+- **完成項目**：
+  - **更新 `config.py` 外部路徑常數**：將 `DEFAULT_REELS_DIR` / `NEW_REELS_DIR`、`NEW_REELS_DATA_DIR`、`HF_MODELS_DIR` 由 `D:\...` 全面改指向 `G:\My Drive\IG reels samples\NewReels`、`G:\My Drive\IG reels samples\reelsData` 與 `G:\My Drive\IG reels samples\hf_models`。
+  - **恢復 Netlify `evaluate_reels` 函數**：排查出 `reelsanalyzercuratorservice`（`2dabbc51-0057-41fe-abc8-c3091f9ee668`）因先前資料夾改名（`reelsCuratorService` → `dataCuratorService`）導致 `available_functions: []` 回傳 HTTP `404`；以暫存目錄對齊舊 Base directory 部署 `evaluate_reels.js`（`us-east-2`），並通過 POST 實測（HTTP `200`, `qualified: true`, `confidence_score: 0.95`）。
+  - **強化 `dataCurator/batch_scrape_and_curate.py`**：
+    - 加入 Google Drive 重試寫入（`atomic_write_json` / `safe_copy_file`）、本機暫存下載與 `720×1280` 對齊（缺音軌或音檔下載失敗時自動以 `ffmpeg` 補抽 `.mp3`）、優先讀取本機 `reelsData/` 並防護磁碟既有 `video_*.mp4` 最大編號、`dataset().iterate_items()` 完整分頁、快取 raw JSON 續跑不重複扣款、暫時性錯誤不入黑名單。
+    - 依 5 帳號 Pilot 費用剖析（`shares-count` 加購價 `$0.006`/支佔總費 72%），升級為**兩階段省費 `sharesCount` 模式**（預設 Stage 1 關閉 `includeSharesCount` 僅 `$0.0023`/支，Stage 2 僅針對合格影片直接 URL 批次補抓 `sharesCount`；保留 `--single-stage-shares` 與 `--backfill-shares-only`）。
+  - **執行 174 帳號 `2026-10-02` 至 `2026-10-31` 全量增量採集與入庫**：先完成 5 帳號 Pilot（`+17` 支，`$0.6733`），再以兩階段模式完成其餘 169 帳號與 Stage 2 `sharesCount` 補抓，累計完成 `174/174` 帳號。
+- **主要異動檔案**：
+  - `config.py`：4 個外部路徑常數改指向 `G:\My Drive\IG reels samples\...`。
+  - `dataCurator/batch_scrape_and_curate.py`：Google Drive 安全寫入、本機暫存轉檔、快取續跑與兩階段 `sharesCount` 補抓。
+  - `dataCurator/scrape_state.json`、`dataCurator/curated_summary.json`、`dataCurator/raw_data/2026-10-02_to_2026-10-31/*.json`：新增增量採集狀態與 raw 快取。
+  - `reelsData/*.json` 與 `G:\My Drive\IG reels samples\reelsData/*.json`、`G:\My Drive\IG reels samples\NewReels\<acc>\video_NNN.{mp4,mp3}`：新增 375 支合格影片與對應紀錄（93 個帳號有新片）。
+  - `AGENTS.md`：更新第 2、3 節與本筆交接紀錄。
+- **驗證結果**：
+  - `py_compile` 通過（`config.py`、`dataCurator/batch_scrape_and_curate.py`）。
+  - `config.py` 匯入檢查：`NEW_REELS_DIR` 存在（174 資料夾）、`NEW_REELS_DATA_DIR` 存在（174 JSON）、`HF_MODELS_DIR` 不存在（`False`）。
+  - 全量稽核腳本結果（`exit code 0`）：
+    - `Completed accounts (2026-10-02_to_2026-10-31): 174 / 174`
+    - `Total curated records: 3375`（`+375` 支，跨 `93` 個帳號）
+    - `sharesCount populated on new reels: 363 / 375`（`missing=12`）
+    - `Duplicate global IDs: 0`、`Parity errors (loc vs GDrive): 0`、`Ascending timestamp errors: 0`、`Sequential video_NNN errors: 0`、`Missing/empty new MP4: 0`、`Missing/empty new MP3: 0`、`Non-720x1280 new MP4: 0`
+    - `FINAL Apify monthly_usage_usd: $11.0191 / $19.00`
+- **給下一位 Agent 的交接備忘**：
+  - 請提醒使用者於 Netlify 後台（`reelsanalyzercuratorservice`）將 **Base directory** 由 `reelsCuratorService` 改為 `dataCuratorService`，避免未來 Git push 後自動部署再次失敗。
+  - `G:\My Drive\IG reels samples\hf_models` 尚未建立；後續若需跑本機 BGE-M3（如 `compute_semantics.py` 或 `check_script_semantic_density.py`），需確認模型資料夾位置。
+  - 本次僅完成資料集採集入庫（`3,000 → 3,375` 支），下游特徵萃取（光影、QC、時間戳、音訊／語意、OLS 分類）尚未對新增的 375 支重跑；另外先前未補齊的 12 支 `sharesCount` 可視需要之後單獨重試 `--backfill-shares-only`。
+
+### 2026-12-18 (續) — 依已發表 *ISR* 雙欄期刊論文（`Predicting Consumer In-Store Purchase.pdf`）重組 `paper/main.tex` 版面格式（零文字更動）
+- **基準 Commit**：`92fec92`（接續同日稍早之 `paper/main.tex`）
+- **完成項目**：
+  - **版面與字型對齊已發表 *Information Systems Research* 雙欄期刊格式**：
+    - 將 `\documentclass` 改為 `10pt,letterpaper,twocolumn,twoside`，版邊 `0.85in / 0.8in / 0.72in`、欄間距 `0.25in`，內文使用 TeX Gyre Pagella（`tgpagella` + `mathpazo`），標題與頁首改為 TeX Gyre Heros（`tgheros`）搭配 INFORMS 深藍 `#1B4978`（`isreblue`）與灰階 `#4A4A4A`（`isregray`）。
+    - 以 `\twocolumn[...]` 橫幅標頭重組第 1 頁（右上 `INFORMATION SYSTEMS RESEARCH` 橫線刊頭、左對齊深藍標題、行內 `Abstract.` 與圓點分隔 `Keywords:`，維持雙盲匿名規定），第 1 頁採 `plain` 頁腳頁碼 `1`，第 2 頁起採雙面 `fancyhdr` 頁首（奇偶頁頁碼對稱與雙行斜體短標題）。
+    - 標題改為 `1. Section.`、`1.1. Subsection.` 與 run-in `1.1.1. Subsubsection.`；清單縮排緊湊化；`natbib` 改為逗號分隔與無年分逗號（`aysep={}`）搭配 `\footnotesize\raggedright` 雙欄參考文獻；Appendix 章節標題格式化為 `Appendix A.` / `Appendix B.`。
+  - **雙欄公式折行與圖表正規化（不更改任何內文、數字、公式符號或圖表文字）**：
+    - 將 Section 3.2、4.1、4.2、4.3、4.4 中較寬之方程式折行至 2–4 行 `align` / `split` 以適配單欄寬度。
+    - 將全數 6 張橫向 `sidewaystable[p]`、2 張跨欄／橫向圖（`fig:flow_chart`、`fig:qc_teichmuller_heatmap`）及直向表（Table 1、Table 2、Appendix B Table 9）改為直立跨雙欄 `table*[t]` / `figure*[t]`（`adjustbox{max width=\textwidth}`）；`fig:qc_illustration` 維持單欄 `figure[htbp]`；全數圖表之 `\caption` 均置於圖片／表格上方（符合 ISR 印刷規範）。
+- **主要異動檔案**：
+  - `paper/main.tex`（僅重組 LaTeX 版面格式，保留既有全部正文、數學符號、數值、圖表註記與 22 筆參考文獻）
+  - `AGENTS.md`（同步更新第 4 節交接日誌）
+- **驗證結果**：
+  - 文本一致性自動比對（對照編修前備份）：`29/29` 節標題、`12/12` 圖表標題、`22/22` `\bibitem` 與 `3` 張圖檔皆 100% 相同；Token diff 僅剩 `11` 處純版面巨集／換行／間隔（`Abstract.\`、`Keywords:` 圓點分隔、`\!` 微距等），零正文與數據異動。
+  - 結構與格式稽核全數通過：`twocolumn`、`twoside`、`tgpagella`、`tgheros`、`isreblue`、`fancyhdr`、`titlesec`、`aysep={}` 皆存在；`sidewaystable`=`0`、`sidewaysfigure`=`0`、`doublespacing`=`0`、`titlepage`=`0`；`table*`=`9`、`figure*`=`2`、單欄 `figure`=`1`，且全數 12 個浮動環境均為 `\caption` 先於 `\label` 與圖表主體；大括號平衡（`1956` vs `1956`，差值 `0`）、環境配對差值 `0`、`\ref`/`\label` 與 `\cite`/`\bibitem` 100% 雙向匹配、正文無未轉義底線、3 張圖檔皆存在。
+- **給下一位 Agent 的交接備忘**：
+  - 本機未安裝 TeX 編譯器，上傳 Overleaf（pdfLaTeX 或 XeLaTeX 皆可）編譯時請一併包含 `paper/flow_chart.jpeg`、`paper/qc_teichmuller_heatmap.png` 與 `paper/qc_illustration.png`，並檢視各跨欄 `table*` / `figure*` 的浮動落點與雙欄對齊邊界。
+
+### 2026-12-18 — 統一 `paper/main.tex` 聲學語意特徵數學符號、全 Results 特徵標記、清除正文星號與創作者固定效應／跨帳號驗證內容
+- **基準 Commit**：`92fec92`（接續使用者手動調整後的 `paper/main.tex`）
+- **完成項目**：
+  - **重整 Section 4.2 為編號式特徵與公式清單（比照 Section 4.1.2 格式）**：為所有下游使用到的聲學、語意與語篇特徵定義明確數學符號與展開之 `{equation}`（含 `split`）：`s_{\text{ac}}(t)` / `\bar{s}_{\text{ac}}` / `\nabla_{\text{sal}}(t)`、`\delta_k` / `\kappa_k` / `\bar{\kappa}` / `\eta_{\text{hb}}`、`I_{\text{sem}}(t)` / `\bar{I}_{\text{sem}}` / `\sigma_{\text{sem}}` / `L_{\text{cog}}(t)` / `p_{\text{sem}}(t)`、`s_{\text{eng}}(t)` / `\bar{s}_{\text{eng}}` / `s_{\text{eng}}^{\max}` / `\sigma_{\text{eng}}` / `H_{\text{eng}}^{(5)}`、`D_{\text{lex}}`、`\rho_{\text{lec}}` / `\rho_{\text{Q}}` / `\rho_{\text{fill}}` / `\rho_{\text{2nd}}` 與 `H_{\text{num}}^{(5)}`；並於 Section 4.1.1、4.1.2、4.3 及 Appendix B 補齊 `d_{T,r}`、hook 上標 `\text{hook}` 與六項跨模態同步符號（`r_{\text{ma}}(0)`、`r_{\text{av}}^{\max}`、`\tau^*`、`r_{\text{se}}^{\max}`、`\text{PCR}_{\text{am}}`、`\text{PCR}_{\text{se}}`）。
+  - **於 Section 5 全數實證段落與 Table 3–7 補齊特徵符號標註，並移除所有正文顯著性星號**：於 Section 5.1–5.2 正文與表格標籤補上對應符號，移除內文所有顯著性星號（僅保留於 Table 3、5、6、7 儲存格與表註中）。
+  - **全面移除 Creator Fixed Effects（創作者內固定效應）與 5-Fold Account-Group CV（跨創作者切分實驗）**：清除 Abstract、Introduction（RQ2 與主要發現）、Section 5.2（段落與 Table 7 Panel A 列／Panel B `FE $z$-stat` 欄及表註）、Section 5.3（段落與 Table 8 `5-Fold Account-Group CV` 欄及表註）與 Section 6.1–6.3 相關敘述，並完整保留使用者既有表格排版（`\linespread{1.05}`、`sidewaystable[p]`、`adjustbox`、`\tabcolsep`、`flow_chart.jpeg` 與 Appendix B 寬度設定）。
+- **主要異動檔案**：
+  - `paper/main.tex`（Section 4.2 公式與符號化、Section 4.1/4.3/6/Appendix B 符號對齊、Section 5 特徵標記、正文去星號、全篇移除 Creator FE 與 Account-Group CV）
+  - `AGENTS.md`（同步更新第 4 節交接日誌）
+- **驗證結果**：
+  - Python 全面稽核通過：非 Table 1 之 Creator FE／Account-Group 命中 `0` 筆；表格外正文顯著性星號 `0` 筆（表格內保留 `114` 處）；`\AtBeginEnvironment{tabular}{\linespread{1.05}\selectfont}`、`6` 個 `sidewaystable[p]`、`7` 個 `adjustbox` 與 Appendix B `llp{10.2cm}` 皆完整保留；大括號平衡（`1814` vs `1814`，差值 `0`）、環境配對（差值 `0`）、`\ref`/`\label` 與 `\cite`/`\bibitem` 100% 雙向對應（0 遺漏、0 未使用）、3 張圖檔（`flow_chart.jpeg`、`qc_teichmuller_heatmap.png`、`qc_illustration.png`）皆存在、正文無未轉義底線、摘要 `237` 字（0 引用、0 公式）。
+- **給下一位 Agent 的交接備忘**：
+  - 本機未安裝 TeX 編譯器，上傳 Overleaf 編譯 PDF 時請一併包含 `paper/flow_chart.jpeg`、`paper/qc_teichmuller_heatmap.png` 與 `paper/qc_illustration.png`，並確認 Section 4.2 公式排版與 Table 7 雙面板拆表後的頁數配置。
+
+### 2026-12-16 (續) — 統一以 40 特徵與 41 維全特徵為核心重整 `paper/main.tex`、補齊公式並替換雙側對稱 QC 熱圖
+- **基準 Commit**：`92fec92`（接續同日稍早之 `paper/main.tex`）
+- **完成項目**：
+  - **以全特徵系統（41 維時序＋40 維影片級指標）作為核心並移除舊版 33 維／剪枝敘事**：
+    - 移除 Section 4.2–4.4、Section 5.3–5.4、Table 8 與 Appendix B 中所有 33 維基準、14 維剪枝（`33 -> 14`、`V7+Q2+A5`）與 14D 排列稽核內容；直接以 41 維序列與 `EnhancedReelsTransformer`（對照 Vanilla 41D Sequence Transformer 與 40 特徵 `HistGradientBoosting` 表格基準）撰寫方法與實證比較。
+  - **擴充 Section 4.1.2、4.2、4.3 計算公式與細節**：
+    - Section 4.1.2 補齊全部 8 項視覺光影與色彩指標公式（`C_color`、`L_face`、`sigma_face`、`Delta L_face`、`E_skin`、`W_skin` 與 `YCrCb` 皮膚遮罩定義、`C_fg^lum`、`C_fg^sat` 及比例式前景軀幹區域定義）。
+    - Section 4.2 補齊語庫中心化公式 $\tilde{\mathbf{e}}_k$、句段語意漂移 $\delta_k$、主題連貫度 $\kappa_k$、開場—正文新穎度 $\eta_{\text{hb}}$、對數語速 $\tilde{r}(t)$、絕對語意密度 $I_{\text{sem}}(t)$、認知負荷代理 $L_{\text{cog}}(t)$ 與詞典加權規則。
+    - Section 4.3 補齊 Mask-Aware 3 點平滑視聽相關性、口周與綜合表情軌道計算與峰值重合率公式 $\text{PCR}(a, f)$，並直接定義完整 `EnhancedReelsTransformer` 架構。
+  - **替換為純英文雙側對稱 QC 熱圖（不提及 `head_yaw`）**：依 `videoProcessing/qc_deformation_symmetric_stats.json` 與 `canonical_face_model.obj` 繪製純英文版雙側對稱 468 點 Teichm\"uller 距離熱圖覆蓋 `paper/qc_teichmuller_heatmap.png`，並同步更新 Section 5.1 圖說。
+  - **統一樣本數標記為開頭 $N = 3{,}000$**：移除 Section 5 內文、小標題與 Table 3–8 中所有 `$N = 2{,}996$`、`$N = 2{,}992$`、`$N = 1{,}500$` 與重複的 `$N = 3{,}000$` 樣本數標記。
+- **主要異動檔案**：
+  - `paper/main.tex`（全特徵統一敘事、4.1.2/4.2/4.3 公式擴充、Table 8 與 Appendix B 重整、樣本數標記統一）
+  - `paper/qc_teichmuller_heatmap.png`（更新為純英文雙側對稱四聯熱圖）
+  - `AGENTS.md`（同步更新第 4 節交接日誌）
+- **驗證結果**：
+  - 以 `read_file` 視覺檢查新產生的 `paper/qc_teichmuller_heatmap.png`：四聯對稱臉部熱圖與英文標註清晰且無中文殘留。
+  - Python 全面稽核通過：`2,996` / `2,992` / `33-dim` / `33-channel` / `14D` / `pruning` / `head_yaw` / `v1` / `v2` 全數為 `0` 命中；Section 5 內樣本數標記 `[]`（0 筆）、`6` 個 `sidewaystable[p]` 與 `0` 個直向 `table`；大括號平衡（`1288` vs `1288`，差值 `0`）、環境配對（差值 `0`）、`\ref`/`\label` 與 22 筆 `\cite`/`\bibitem` 100% 雙向匹配、無未轉義底線、3 張圖檔皆存在、摘要 `241` 字（0 引用、0 公式）。
+- **給下一位 Agent 的交接備忘**：
+  - 本機未安裝 TeX 編譯器，上傳 Overleaf 編譯 PDF 時，請一併包含 `paper/qc_illustration.png`、`paper/qc_teichmuller_heatmap.png` 與 `paper/diagnostic_timeline_example.png`，並檢視擴充後 Section 4 公式與 Section 5 橫向表格的最終頁數。
+
+### 2026-12-16 — 將 `paper/main.tex` Section 5 全表格改為單頁橫向、移轉數學推導至 Appendix A 並嵌入現成實證圖表
+- **基準 Commit**：`92fec92`（接續 2026-12-15 之 `paper/main.tex`）
+- **完成項目**：
+  - 於 `paper/main.tex` 檔頭引入 `rotating`（`figuresright`）與 `adjustbox`，並對 `sidewaystable` 設定 `\singlespacing`。
+  - 將 Section 5 全數 6 張實證表格（`tab:visual_color_lighting`、`tab:qc_fdr_overview`、`tab:audio_cross_modal`、`tab:trimodal_baseline`、`tab:expanded_shapley`、`tab:transformer_eval`）改為單頁橫向 `\begin{sidewaystable}[p]` 搭配 `\begin{adjustbox}{max width=\linewidth}`，以單倍行距完整展示所有欄位。
+  - 將原 Section 4.1「Mathematical Background: Computational Quasi-Conformal Geometry」（含 Beltrami 方程、Dilatation、Teichm\"uller 距離與 `qc_illustration.png`）移至 **Appendix A**（`\label{app:qc_math}`），原特徵與超參數表順延為 **Appendix B**（`\label{app:features}`），並於 Introduction、Section 4 導言及 Section 4.1 內文補齊交叉引用。
+  - 自專案既有產出複製 2 張純英文圖表至 `paper/` 並嵌入 Section 5：
+    - `videoProcessing/qc_deformation_face_heatmaps/heatmap_teichmuller_distance_mean_of_mean.png` → `paper/qc_teichmuller_heatmap.png`（嵌入 Section 5.1，`fig:qc_teichmuller_heatmap`）
+    - `crossModalTransformer/diagnostic_outputs/video_007_diagnostic.png` → `paper/diagnostic_timeline_example.png`（嵌入 Section 5.4，`fig:diagnostic_timeline`）
+- **主要異動檔案**：
+  - `paper/main.tex`（單頁橫向表格、Appendix A/B 重編、嵌入兩張新圖表）
+  - `paper/qc_teichmuller_heatmap.png`（自既有熱圖產出複製）
+  - `paper/diagnostic_timeline_example.png`（自既有診斷輸出複製）
+  - `AGENTS.md`（同步更新第 4 節交接日誌）
+- **驗證結果**：
+  - Python 稽核腳本驗證通過：Section 5 含 `6` 個 `sidewaystable[p]` 與 `0` 個直向 `table`；`Mathematical Background` 已移出 Section 4 並置於 `\appendix`；3 個 `\includegraphics` 檔案（`qc_teichmuller_heatmap.png`、`diagnostic_timeline_example.png`、`qc_illustration.png`）皆存在於 `paper/`。
+  - LaTeX 語法與規範全面通過：大括號平衡（`1059` vs `1059`，差值 `0`）、環境配對（差值 `0`）、`\ref`/`\label` 與 22 筆 `\cite`/`\bibitem` 100% 雙向對應（0 遺漏、0 未使用）、無未轉義底線、`v1`/`v2` 命中數 `0`、摘要 `241` 字（0 引用、0 公式）。
+- **給下一位 Agent 的交接備忘**：
+  - 本機無 TeX 編譯器，上傳 Overleaf 編譯 PDF 時，請一併包含 `paper/qc_illustration.png`、`paper/qc_teichmuller_heatmap.png` 與 `paper/diagnostic_timeline_example.png`，並確認 Section 5 六個橫向單頁表（特別是雙面板的 Table 7 `tab:expanded_shapley`）及新增兩圖的頁數是否仍在 ISR 38 頁總上限內。
+
+### 2026-12-15 — 簡化 `paper/main.tex` Section 4.3 並全面移除 `v1`/`v2` 版本命名
+- **基準 Commit**：`92fec92`（接續使用者手動調整後的 `paper/main.tex`）
+- **完成項目**：
+  - 簡化 `paper/main.tex` Section 4.3（Acoustic and Spoken-Text Modalities）：移除舊版 `v1` 瓶頸與升級敘事，直接從現行語意引擎架構撰寫（SenseVoice-Small 轉錄與 1-Hz 對齊、FP32 CLS-pooled BGE-M3 語庫去中心化、繁中／粵語健康科普修辭與話語詞典、13 維聲學—語意逐秒通道形成 41 維序列與 29 維全片摘要，以及供輕量診斷工具使用之 33 維核心子集）。
+  - 同步清理全篇（Introduction、Section 4.4、Section 5.1–5.3、Table 5–8、Section 6.1 與 Appendix A）中所有 `v1` / `v2` / `Semantic v2` / `upgraded` 命名，將 Table 7 標籤由 `tab:semantic_v2_shapley` 改為 `tab:expanded_shapley`，並將 Table 8 精簡聚焦於現行核心與增強型架構之橫向對照（保留使用者既有之手動編修與表格排版）。
+- **主要異動檔案**：
+  - `paper/main.tex`（簡化 Section 4.3 並清除全篇 `v1`/`v2` 命名）
+  - `AGENTS.md`（同步更新第 4 節交接日誌）
+- **驗證結果**：
+  - Python 稽核腳本驗證通過：`v1`、`v2`、`_v2`、`Semantic v`、`Sem. v`、`upgraded` 命中數皆為 `0`。
+  - LaTeX 結構檢查全數通過：大括號 `{`/`}` 平衡（`1003` vs `1003`，差值 `0`）、`\begin`/`\end` 環境配對（差值 `0`）、`\ref`/`\label` 與 22 筆 `\cite`/`\bibitem` 100% 雙向對應、無未轉義底線、摘要 `241` 字（0 引用、0 公式）、正文加表格（參考文獻前）約 `8,129` 字。
+- **給下一位 Agent 的交接備忘**：
+  - 本機未安裝 TeX 編譯器，實際排版與 Table 1–9 頁面配置仍須於 Overleaf 或具 TeX Live 之環境編譯 PDF 後複檢。
+
+### 2026-12-13 — 盤點 Concat 畫中畫與人像去背能力，升級 `concat_edit_guide.py` 至 `reels-concat-guide/1.1` 支援 3 種前後景分離 PiP 模式
+- **基準 Commit**：`92fec92`（接續工作區既有改動）
+- **完成項目**：
+  - 查核本機 Concat（`v0.2.11`，安裝於 `C:\Users\anton\AppData\Local\Programs\Concat\concat.exe`、資料目錄 `C:\Users\anton\AppData\Local\app.concat.editor`）與 `concat` MCP 工具規格：確認 Concat 屬預編譯執行檔且**原生已內建** AI 人像前後景分離模型（`cutout-models\rvm-mobilenetv3.onnx`，經 `edit_apply` 的 `setClipCutout` 呼叫）、多軌道疊加（`track_add`、`clip_add`、`clips_split`、`clips_remove`）、縮放定位（`clip_transform`、`clip_frame`）與圓角卡片遮罩（`clip_masks`），無須修改執行檔。
+  - 升級 `crossModalTransformer/concat_edit_guide.py` 至 `schema_version: "reels-concat-guide/1.1"`：
+    1. 新增 `VALID_PIP_MODES = ("auto", "overlay_front", "sandwich_behind_person", "corner_person_over_bg")` 與 3 種畫中畫／前後景分離策略建構器（含層疊順序、對嘴同步裁切、`setClipCutout`、`clip_frame(framing="fill")`、`clip_transform` 與 `clip_masks`）。
+    2. 新增頂層 `pip_layering_recipes` 與 `ai_editing_policy.concat_conventions.cutout_capability`；於 `hook_reinforcement`、`broll_cutaway`、`cognitive_load_callout` 區段自動附上具體時間區間之 `pip_options`，並依 `pip_mode` 切換 `primary_edit`。
+    3. `build_concat_edit_guide()`、`convert_diagnostic_json_to_concat_guide()` 與獨立 CLI 新增 `pip_mode` / `--pip-mode`。
+  - 升級 `crossModalTransformer/diagnose_reel_video.py`：`diagnose_video()` 與 CLI 新增 `--pip-mode` 參數並轉送至 `build_concat_edit_guide()`。
+- **主要異動檔案**：
+  - `crossModalTransformer/concat_edit_guide.py`（升級至 `reels-concat-guide/1.1`）
+  - `crossModalTransformer/diagnose_reel_video.py`（新增 `pip_mode` / `--pip-mode`）
+  - `AGENTS.md`（同步更新）
+- **驗證結果**：
+  - `uv run --no-sync python -m py_compile crossModalTransformer/concat_edit_guide.py crossModalTransformer/diagnose_reel_video.py` 通過（exit code 0）。
+  - 轉換 `video_001_diagnostic.json`（4 種模式 `auto`、`overlay_front`、`sandwich_behind_person`、`corner_person_over_bg`）與舊版 `video_004_diagnostic.json`（`corner_person_over_bg`）至 `<scratch>\pip_v11_test\` 全數通過：驗證 `schema_version == "reels-concat-guide/1.1"`、`setClipCutout` 指令模板、`pip_layering_recipes` 3 模式、`broll_cutaway` 對應策略與 `CONCAT_EFFECT_CATALOG` 參數邊界。
+  - `uv run --no-sync python crossModalTransformer/diagnose_reel_video.py --help` 確認 `--pip-mode` 正常顯示（exit code 0）。
+- **給下一位 Agent 的交接備忘**：
+  - 若須實際操作 `C:\Users\anton\GeminiProject\ConcatProject` 內專案套用去背畫中畫，可直接依 `*_concat_guide.json` 中 `pip_options` 的步驟呼叫 `concat` MCP 工具（特別留意將複製到上層的 A-Roll 分身設 `muted: true`，僅保留底層原 A-Roll 音軌）。
+
+### 2026-12-13 — 擴寫 `paper/main.tex` 為符合 Information Systems Research (ISR) 格式之全長雙盲論文
+- **基準 Commit**：`92fec92`
+- **完成項目**：
+  - 依據 *Information Systems Research* (ISR) 格式規範（12pt、Letter 紙張、1 吋邊界、雙倍行距正文與單倍行距圖表、雙盲匿名處理、單段 $\le 300$ 字無公式與無引用摘要、Keywords、主文＋圖表參考文獻控制在 38 頁上限內）重寫 `paper/main.tex`。
+  - 延續 `paper/main (short).tex` 的平實直接學術語氣與 **Videolytics-Health** 命名，移除舊版 `paper/main.tex` 中未實作或過度包裝的概念（如 `TrustLens-Health`、`CLIP-ViT`、`upper-body kinesics`、`Product Engagement Score`、`dual-sided AI Nudging`），僅保留並精煉準共形幾何（Beltrami 係數 $\mu$、Dilatation $K$、Teichm\"uller 距離 $d_T$ 與 `qc_illustration.png`）、歐氏 AU 限制與視覺光影公式。
+  - 完整納入並核對專案實證數據：174 帳號 $3{,}000$ 支影片描述統計與二次 OLS 去偏誤（$R^2 = 0.4087$）、視覺光影（$N=3{,}000$）、468 點 QC FDR（$N=3{,}000$）、音訊與跨模態同步（$N=2{,}996$）、12 特徵與 40 特徵 Semantic v2 HC3 OLS／創作者內固定效應（FE）／Exact Shapley $R^2$ 拆解（$N=2{,}992$）、33D／14D／Enhanced Hybrid Transformer Holdout／5-Fold Video-CV／5-Fold Account-Group CV 與 14D 排列稽核，以及 `video_001` 與 `video_007` 預發布診斷示範；附上自給自足的 `thebibliography`（22 篇已驗證文獻）與 Appendix A。
+- **主要異動檔案**：
+  - `paper/main.tex`（全面重寫為 ISR 全長雙盲投稿稿件）
+  - `AGENTS.md`（同步更新第 2 節與第 4 節交接紀錄）
+- **驗證結果**：
+  - 本機環境未安裝 `pdflatex` / `xelatex` / `lualatex`（`Get-Command` 檢查退出碼 1），故以 Python 指令腳本執行完整 LaTeX 語法與期刊規範稽核：大括號 `{`/`}` 平衡（`1037` vs `1037`，差值 `0`）、環境 `\begin`/`\end` 全數配對、所有 `\ref` 與 `\label` 全數對應且無未引用標籤、所有 22 筆 `\cite`/`\citep`/`\citet` 與 `\bibitem` 100% 雙向對應、無未轉義底線或殘留 Markdown 語法。
+  - 摘要字數 `241` 字（1 段、0 引用、0 公式），正文加表格（參考文獻前）約 `8,471` 字，雙盲與去包裝檢查（無作者姓名、`TrustLens` 等禁用詞）全數通過，圖片 `paper/qc_illustration.png` 存在。
+- **給下一位 Agent 的交接備忘**：
+  - 本機無 TeX 編譯器，上傳 Overleaf 或使用 INFORMS 官方 `informs4.cls`（將檔頭依註解換為 `\documentclass[isre,dblanonrev]{informs4}` 並補上 `\KEYWORDS`、`\SUBJECTCLASS` 等巨集）編譯 PDF 後，請抽查 Table 1–8 在雙倍行距頁面中的寬度與分頁位置。
 
 ### 2026-12-12 (續) — 移除 Colab 端 Concat 關聯並升級全 33 項特徵時間線互動 GUI
 - **基準 Commit**：`da61286`（接續同日稍早 Colab 初版工作區）

@@ -649,7 +649,8 @@ def main():
     # Build readable text report
     lines = []
     lines.append("=" * 112)
-    lines.append("【Semantic v2 三模態跨維度特徵顯著性與貢獻度分析報告 (N = 2996)】")
+    n_obs_report = int(full_matrix_df["n_obs"].iloc[0])
+    lines.append(f"【Semantic v2 三模態跨維度特徵顯著性與貢獻度分析報告 (N = {n_obs_report})】")
     lines.append("=" * 112)
     lines.append(f"納入模態與特徵總數: {len(all_cols)} 個 (Visual={len(blocks['Visual'])}, Facial_QC={len(blocks['Facial_QC'])}, Audio+Semantic_v2={len(blocks['Audio_Semantic_v2'])}, CrossModal_Sync={len(blocks['CrossModal_Sync'])})")
     lines.append(f"最高共線性檢查: {max_vif_feat[0]} (VIF = {max_vif_feat[1]:.2f})")

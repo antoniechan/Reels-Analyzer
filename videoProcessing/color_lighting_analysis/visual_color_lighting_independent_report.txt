@@ -1,107 +1,107 @@
 ==========================================================================================
 【獨立分析項目：短影音色彩與光影特徵統計檢定報告 (新版 NewReels + Shares 殘差分類)】
 ==========================================================================================
-  - GOOD    Tier:  750 支影片
-  - NEUTRAL Tier: 1500 支影片
-  - BAD     Tier:  750 支影片
+  - GOOD    Tier:  843 支影片
+  - NEUTRAL Tier: 1683 支影片
+  - BAD     Tier:  843 支影片
 ------------------------------------------------------------------------------------------
 
 ▶ 指標：前 3 秒前景背景明暗反差 (hook_figure_ground_lum_contrast_mean) — 衡量開頭主體是否從背景跳脫
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 0.1272 ± 0.0947 | Median = 0.1023
-  [NEUTRAL] Mean = 0.1239 ± 0.0898 | Median = 0.1038
-  [BAD    ] Mean = 0.1166 ± 0.0891 | Median = 0.0910
-  [跨組 ANOVA]     F = 2.7159, p = 6.6307e-02
-  [GOOD vs. BAD]   Welch's t = 2.2249, p = 2.6236e-02 * | Cohen's d = 0.1149
-                   Mann-Whitney U = 300298.0, p = 2.3160e-02
-  [Spearman 相關]  vs Score: r=+0.0508 (p=5.36e-03) | vs SRV(分享率): r=+0.0584 (p=1.38e-03) | vs ERV: r=+0.0725 (p=6.98e-05)
+  [GOOD   ] Mean = 0.1268 ± 0.0935 | Median = 0.1036
+  [NEUTRAL] Mean = 0.1230 ± 0.0901 | Median = 0.1017
+  [BAD    ] Mean = 0.1190 ± 0.0900 | Median = 0.0941
+  [跨組 ANOVA]     F = 1.5374, p = 2.1508e-01
+  [GOOD vs. BAD]   Welch's t = 1.7367, p = 8.2632e-02  | Cohen's d = 0.0846
+                   Mann-Whitney U = 373219.0, p = 7.3414e-02
+  [Spearman 相關]  vs Score: r=+0.0377 (p=2.86e-02) | vs SRV(分享率): r=+0.0517 (p=2.67e-03) | vs ERV: r=+0.0676 (p=8.71e-05)
 
 ▶ 指標：前 3 秒畫面色彩豐富度 (hook_colorfulness_mean) — 衡量開頭色彩鮮豔度 vs 單調灰暗
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 39.8263 ± 12.2069 | Median = 38.5315
-  [NEUTRAL] Mean = 37.0171 ± 11.6568 | Median = 35.1757
-  [BAD    ] Mean = 36.5270 ± 12.1540 | Median = 34.2828
-  [跨組 ANOVA]     F = 17.9082, p = 1.8564e-08
-  [GOOD vs. BAD]   Welch's t = 5.2453, p = 1.7839e-07 *** | Cohen's d = 0.2709
-                   Mann-Whitney U = 329520.0, p = 8.6870e-09
-  [Spearman 相關]  vs Score: r=+0.1192 (p=5.76e-11) | vs SRV(分享率): r=+0.1028 (p=1.65e-08) | vs ERV: r=+0.0540 (p=3.11e-03)
+  [GOOD   ] Mean = 40.0085 ± 12.1346 | Median = 38.6077
+  [NEUTRAL] Mean = 37.1717 ± 11.6810 | Median = 35.2586
+  [BAD    ] Mean = 36.9270 ± 12.4282 | Median = 34.7445
+  [跨組 ANOVA]     F = 18.8552, p = 7.1917e-09
+  [GOOD vs. BAD]   Welch's t = 5.1510, p = 2.8961e-07 *** | Cohen's d = 0.2509
+                   Mann-Whitney U = 414537.0, p = 3.1420e-09
+  [Spearman 相關]  vs Score: r=+0.1132 (p=4.42e-11) | vs SRV(分享率): r=+0.0923 (p=8.01e-08) | vs ERV: r=+0.0460 (p=7.56e-03)
 
 ▶ 指標：前 3 秒面部光影 RMS 對比度 (hook_face_rms_contrast_mean) — 衡量臉部打光立體感 vs 死亡平光
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 0.1854 ± 0.0355 | Median = 0.1861
-  [NEUTRAL] Mean = 0.1851 ± 0.0387 | Median = 0.1850
-  [BAD    ] Mean = 0.1946 ± 0.0446 | Median = 0.1910
-  [跨組 ANOVA]     F = 15.8588, p = 1.4087e-07
-  [GOOD vs. BAD]   Welch's t = -4.4092, p = 1.1155e-05 *** | Cohen's d = -0.2277
-                   Mann-Whitney U = 251505.0, p = 3.9104e-04
-  [Spearman 相關]  vs Score: r=-0.0553 (p=2.44e-03) | vs SRV(分享率): r=-0.0788 (p=1.54e-05) | vs ERV: r=-0.0253 (p=1.66e-01)
+  [GOOD   ] Mean = 0.1853 ± 0.0358 | Median = 0.1864
+  [NEUTRAL] Mean = 0.1859 ± 0.0384 | Median = 0.1860
+  [BAD    ] Mean = 0.1944 ± 0.0439 | Median = 0.1911
+  [跨組 ANOVA]     F = 15.5460, p = 1.9030e-07
+  [GOOD vs. BAD]   Welch's t = -4.6620, p = 3.3879e-06 *** | Cohen's d = -0.2271
+                   Mann-Whitney U = 316719.0, p = 1.1231e-04
+  [Spearman 相關]  vs Score: r=-0.0610 (p=3.96e-04) | vs SRV(分享率): r=-0.0843 (p=9.51e-07) | vs ERV: r=-0.0292 (p=8.97e-02)
 
 ▶ 指標：前 3 秒面部平均亮度 (hook_face_luminance_mean_mean) — 衡量臉部整體曝光充足度
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 126.4621 ± 21.3083 | Median = 126.2772
-  [NEUTRAL] Mean = 126.2986 ± 21.0076 | Median = 126.0283
-  [BAD    ] Mean = 129.9221 ± 23.9071 | Median = 129.4252
-  [跨組 ANOVA]     F = 7.5238, p = 5.5036e-04
-  [GOOD vs. BAD]   Welch's t = -2.9588, p = 3.1375e-03 ** | Cohen's d = -0.1528
-                   Mann-Whitney U = 257747.0, p = 5.0802e-03
-  [Spearman 相關]  vs Score: r=-0.0500 (p=6.12e-03) | vs SRV(分享率): r=-0.0028 (p=8.77e-01) | vs ERV: r=-0.0926 (p=3.81e-07)
+  [GOOD   ] Mean = 126.0716 ± 21.2254 | Median = 125.6560
+  [NEUTRAL] Mean = 126.1299 ± 21.0693 | Median = 126.0236
+  [BAD    ] Mean = 130.3795 ± 23.5750 | Median = 129.0990
+  [跨組 ANOVA]     F = 12.1645, p = 5.4456e-06
+  [GOOD vs. BAD]   Welch's t = -3.9429, p = 8.3835e-05 *** | Cohen's d = -0.1921
+                   Mann-Whitney U = 316505.0, p = 1.0286e-04
+  [Spearman 相關]  vs Score: r=-0.0686 (p=6.76e-05) | vs SRV(分享率): r=-0.0138 (p=4.22e-01) | vs ERV: r=-0.1004 (p=5.27e-09)
 
 ▶ 指標：前 3 秒膚色血色感 (Cr-Cb) (hook_skin_warmth_cbcr_mean) — 衡量膚色紅潤通透 vs 暗沉偏冷
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 36.6465 ± 8.4088 | Median = 36.8016
-  [NEUTRAL] Mean = 35.2684 ± 7.7165 | Median = 35.3378
-  [BAD    ] Mean = 33.5725 ± 8.3214 | Median = 33.9329
-  [跨組 ANOVA]     F = 27.5061, p = 1.4540e-12
-  [GOOD vs. BAD]   Welch's t = 7.1161, p = 1.7149e-12 *** | Cohen's d = 0.3675
-                   Mann-Whitney U = 340734.0, p = 1.3271e-12
-  [Spearman 相關]  vs Score: r=+0.1429 (p=3.70e-15) | vs SRV(分享率): r=+0.0960 (p=1.39e-07) | vs ERV: r=+0.0641 (p=4.42e-04)
+  [GOOD   ] Mean = 36.8497 ± 8.3935 | Median = 36.8376
+  [NEUTRAL] Mean = 35.3867 ± 7.7724 | Median = 35.4336
+  [BAD    ] Mean = 33.7860 ± 8.3060 | Median = 34.1523
+  [跨組 ANOVA]     F = 30.4316, p = 7.9763e-14
+  [GOOD vs. BAD]   Welch's t = 7.5329, p = 8.0514e-14 *** | Cohen's d = 0.3669
+                   Mann-Whitney U = 428647.0, p = 2.2061e-13
+  [Spearman 相關]  vs Score: r=+0.1397 (p=3.76e-16) | vs SRV(分享率): r=+0.0945 (p=3.87e-08) | vs ERV: r=+0.0663 (p=1.17e-04)
 
 ▶ 指標：全片前景背景明暗反差 (whole_figure_ground_lum_contrast_mean) — 全片人物與環境的明度分離度
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 0.1310 ± 0.0851 | Median = 0.1106
-  [NEUTRAL] Mean = 0.1218 ± 0.0781 | Median = 0.1049
-  [BAD    ] Mean = 0.1219 ± 0.0815 | Median = 0.1023
-  [跨組 ANOVA]     F = 3.6085, p = 2.7210e-02
-  [GOOD vs. BAD]   Welch's t = 2.1013, p = 3.5783e-02 * | Cohen's d = 0.1085
-                   Mann-Whitney U = 302075.0, p = 1.3041e-02
-  [Spearman 相關]  vs Score: r=+0.0556 (p=2.34e-03) | vs SRV(分享率): r=+0.0660 (p=2.97e-04) | vs ERV: r=+0.0879 (p=1.41e-06)
+  [GOOD   ] Mean = 0.1305 ± 0.0850 | Median = 0.1100
+  [NEUTRAL] Mean = 0.1213 ± 0.0783 | Median = 0.1039
+  [BAD    ] Mean = 0.1228 ± 0.0810 | Median = 0.1038
+  [跨組 ANOVA]     F = 3.7899, p = 2.2694e-02
+  [GOOD vs. BAD]   Welch's t = 1.8978, p = 5.7891e-02  | Cohen's d = 0.0924
+                   Mann-Whitney U = 375297.0, p = 4.5701e-02
+  [Spearman 相關]  vs Score: r=+0.0422 (p=1.42e-02) | vs SRV(分享率): r=+0.0553 (p=1.32e-03) | vs ERV: r=+0.0782 (p=5.55e-06)
 
 ▶ 指標：全片畫面色彩豐富度 (whole_colorfulness_mean) — 全片平均視覺色彩飽和豐富感
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 38.9566 ± 10.7796 | Median = 36.9420
-  [NEUTRAL] Mean = 36.0640 ± 9.7227 | Median = 34.3829
-  [BAD    ] Mean = 35.1928 ± 9.6850 | Median = 33.9514
-  [跨組 ANOVA]     F = 30.4635, p = 7.9903e-14
-  [GOOD vs. BAD]   Welch's t = 7.1128, p = 1.7636e-12 *** | Cohen's d = 0.3673
-                   Mann-Whitney U = 341480.0, p = 6.9511e-13
-  [Spearman 相關]  vs Score: r=+0.1392 (p=1.92e-14) | vs SRV(分享率): r=+0.1155 (p=2.21e-10) | vs ERV: r=+0.0480 (p=8.52e-03)
+  [GOOD   ] Mean = 39.0309 ± 10.6972 | Median = 37.1473
+  [NEUTRAL] Mean = 36.1882 ± 9.7137 | Median = 34.5281
+  [BAD    ] Mean = 35.5877 ± 10.1478 | Median = 34.1743
+  [跨組 ANOVA]     F = 29.8216, p = 1.4522e-13
+  [GOOD vs. BAD]   Welch's t = 6.7802, p = 1.6563e-11 *** | Cohen's d = 0.3303
+                   Mann-Whitney U = 427449.0, p = 5.3612e-13
+  [Spearman 相關]  vs Score: r=+0.1319 (p=1.53e-14) | vs SRV(分享率): r=+0.1092 (p=2.06e-10) | vs ERV: r=+0.0433 (p=1.20e-02)
 
 ▶ 指標：全片面部光影 RMS 對比度 (whole_face_rms_contrast_mean) — 全片臉部光影立體層次
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 0.1824 ± 0.0291 | Median = 0.1810
-  [NEUTRAL] Mean = 0.1815 ± 0.0322 | Median = 0.1811
-  [BAD    ] Mean = 0.1879 ± 0.0363 | Median = 0.1858
-  [跨組 ANOVA]     F = 10.2056, p = 3.8265e-05
-  [GOOD vs. BAD]   Welch's t = -3.2271, p = 1.2790e-03 ** | Cohen's d = -0.1666
-                   Mann-Whitney U = 259083.0, p = 8.2265e-03
-  [Spearman 相關]  vs Score: r=-0.0439 (p=1.61e-02) | vs SRV(分享率): r=-0.0516 (p=4.73e-03) | vs ERV: r=-0.0025 (p=8.91e-01)
+  [GOOD   ] Mean = 0.1822 ± 0.0296 | Median = 0.1812
+  [NEUTRAL] Mean = 0.1822 ± 0.0320 | Median = 0.1820
+  [BAD    ] Mean = 0.1877 ± 0.0358 | Median = 0.1858
+  [跨組 ANOVA]     F = 9.1515, p = 1.0872e-04
+  [GOOD vs. BAD]   Welch's t = -3.4676, p = 5.3883e-04 *** | Cohen's d = -0.1689
+                   Mann-Whitney U = 326927.0, p = 4.4966e-03
+  [Spearman 相關]  vs Score: r=-0.0498 (p=3.87e-03) | vs SRV(分享率): r=-0.0627 (p=2.71e-04) | vs ERV: r=-0.0143 (p=4.05e-01)
 
 ▶ 指標：全片面部平均亮度 (whole_face_luminance_mean_mean) — 全片臉部曝光穩定度
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 128.8537 ± 18.2100 | Median = 128.0341
-  [NEUTRAL] Mean = 128.0894 ± 17.2961 | Median = 128.3208
-  [BAD    ] Mean = 131.8820 ± 18.9337 | Median = 131.9447
-  [跨組 ANOVA]     F = 11.3828, p = 1.1890e-05
-  [GOOD vs. BAD]   Welch's t = -3.1571, p = 1.6255e-03 ** | Cohen's d = -0.1630
-                   Mann-Whitney U = 253552.0, p = 9.5992e-04
-  [Spearman 相關]  vs Score: r=-0.0738 (p=5.20e-05) | vs SRV(分享率): r=-0.0188 (p=3.03e-01) | vs ERV: r=-0.1502 (p=1.32e-16)
+  [GOOD   ] Mean = 128.3459 ± 18.4616 | Median = 127.6771
+  [NEUTRAL] Mean = 128.1835 ± 17.7164 | Median = 128.0992
+  [BAD    ] Mean = 132.0274 ± 18.6709 | Median = 131.8845
+  [跨組 ANOVA]     F = 13.8054, p = 1.0687e-06
+  [GOOD vs. BAD]   Welch's t = -4.0710, p = 4.8988e-05 *** | Cohen's d = -0.1983
+                   Mann-Whitney U = 314006.0, p = 3.5688e-05
+  [Spearman 相關]  vs Score: r=-0.0833 (p=1.27e-06) | vs SRV(分享率): r=-0.0294 (p=8.81e-02) | vs ERV: r=-0.1550 (p=1.43e-19)
 
 ▶ 指標：全片膚色血色感 (Cr-Cb) (whole_skin_warmth_cbcr_mean) — 全片講者氣色與暖度
 --------------------------------------------------------------------------------
-  [GOOD   ] Mean = 36.0491 ± 7.2052 | Median = 35.6466
-  [NEUTRAL] Mean = 34.9034 ± 6.2145 | Median = 34.7137
-  [BAD    ] Mean = 32.7881 ± 6.6197 | Median = 32.6235
-  [跨組 ANOVA]     F = 48.1480, p = 2.6212e-21
-  [GOOD vs. BAD]   Welch's t = 9.1274, p = 2.2209e-19 *** | Cohen's d = 0.4713
-                   Mann-Whitney U = 356103.0, p = 4.5093e-19
-  [Spearman 相關]  vs Score: r=+0.1867 (p=6.26e-25) | vs SRV(分享率): r=+0.1071 (p=4.07e-09) | vs ERV: r=+0.0958 (p=1.44e-07)
+  [GOOD   ] Mean = 36.2156 ± 7.2201 | Median = 35.6666
+  [NEUTRAL] Mean = 34.9207 ± 6.2765 | Median = 34.7138
+  [BAD    ] Mean = 32.8614 ± 6.7167 | Median = 32.7046
+  [跨組 ANOVA]     F = 55.2718, p = 2.4072e-24
+  [GOOD vs. BAD]   Welch's t = 9.8758, p = 2.1396e-22 *** | Cohen's d = 0.4810
+                   Mann-Whitney U = 451416.0, p = 7.0023e-22
+  [Spearman 相關]  vs Score: r=+0.1814 (p=2.57e-26) | vs SRV(分享率): r=+0.1029 (p=2.14e-09) | vs ERV: r=+0.0960 (p=2.37e-08)

@@ -44,10 +44,12 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 try:
-    from config import TRANSFORMER_DIR, VIDEO_PROC_DIR, MODEL_FILE_NAME
+    from config import TRANSFORMER_DIR, VIDEO_PROC_DIR, AUDIO_PROC_DIR, HF_MODELS_DIR, MODEL_FILE_NAME
 except ImportError:
     TRANSFORMER_DIR = CURRENT_DIR
     VIDEO_PROC_DIR = PROJECT_ROOT / "videoProcessing"
+    AUDIO_PROC_DIR = PROJECT_ROOT / "audioProcessing"
+    HF_MODELS_DIR = PROJECT_ROOT / "hf_models"
     MODEL_FILE_NAME = VIDEO_PROC_DIR / "face_landmarker.task"
 
 try:
@@ -67,6 +69,15 @@ MODEL_PATH = ENGINE_DIR / "best_reels_transformer.pth"
 STATS_PATH = ENGINE_DIR / "transformer_norm_stats.json"
 GOOD_BASELINE_PATH = ENGINE_DIR / "good_tier_baseline.json"
 DATASET_PATH = ENGINE_DIR / "transformer_multimodal_dataset_all_features.pt"
+
+ENHANCED_DIR = Path(TRANSFORMER_DIR) / "semantic_v2_experiments"
+if not ENHANCED_DIR.exists() and (CURRENT_DIR / "semantic_v2_experiments").exists():
+    ENHANCED_DIR = CURRENT_DIR / "semantic_v2_experiments"
+
+ENHANCED_MODEL_PATH = ENHANCED_DIR / "best_enhanced_3class.pth"
+ENHANCED_STATS_PATH = ENHANCED_DIR / "norm_stats_enhanced_3class.json"
+
+_SEMANTIC_V2_RUNTIME = {}
 
 FACE_MODEL_PATH = Path(MODEL_FILE_NAME)
 FACE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
@@ -807,6 +818,255 @@ def extract_audio_and_semantic_features(video_path: Path, total_sec: int):
     return aud_series
 
 
+def _has_valid_bge_weights(model_dir: Path) -> bool:
+    if not model_dir.is_dir() or not (model_dir / "config.json").exists():
+        return False
+    cands = [model_dir / "pytorch_model.bin", model_dir / "model.safetensors"]
+    cands.extend(model_dir.glob("*.safetensors"))
+    cands.extend(model_dir.glob("pytorch_model-*.bin"))
+    for wf in cands:
+        try:
+            resolved = wf.resolve(strict=True)
+            if resolved.is_file() and resolved.stat().st_size > 1_048_576:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _discover_bge_m3_for_diagnose(allow_hf_download: bool = False) -> str:
+    search_dirs = []
+    hf_dir = Path(HF_MODELS_DIR)
+    if hf_dir.exists():
+        search_dirs.extend([hf_dir / "bge-m3", hf_dir / "BGE-M3"])
+    hf_home_env = os.environ.get("HF_HOME", "").strip()
+    if hf_home_env:
+        hh = Path(hf_home_env)
+        if hh.exists():
+            search_dirs.append(hh / "bge-m3")
+            snaps = hh / "hub" / "models--BAAI--bge-m3" / "snapshots"
+            if snaps.exists():
+                search_dirs.extend(sorted((s for s in snaps.iterdir() if s.is_dir()), reverse=True))
+    cache_snaps = Path.home() / ".cache" / "huggingface" / "hub" / "models--BAAI--bge-m3" / "snapshots"
+    if cache_snaps.exists():
+        search_dirs.extend(sorted((s for s in cache_snaps.iterdir() if s.is_dir()), reverse=True))
+
+    for cand in search_dirs:
+        if any(part.lower() == "onnx" for part in cand.parts):
+            continue
+        if _has_valid_bge_weights(cand):
+            return str(cand.resolve())
+
+    if allow_hf_download:
+        return "BAAI/bge-m3"
+    raise FileNotFoundError(
+        f"找不到本機 BGE-M3 完整權重（已檢查 {HF_MODELS_DIR}、$HF_HOME 與 ~/.cache/huggingface）。"
+    )
+
+
+def _get_semantic_v2_runtime(device: torch.device, allow_hf_download: bool = False):
+    key = (str(device), bool(allow_hf_download))
+    if key in _SEMANTIC_V2_RUNTIME:
+        return _SEMANTIC_V2_RUNTIME[key]
+
+    from audioProcessing.compute_semantics import MultilingualSemanticEncoder
+    from audioProcessing.compute_dual_stream_audio_saliency import (
+        LocalTranscriptTimestampAligner,
+        TranscriptAcousticDualStreamModel,
+    )
+
+    dev_str = "cuda" if device.type == "cuda" else "cpu"
+    bge_src = _discover_bge_m3_for_diagnose(allow_hf_download=allow_hf_download)
+    bge_encoder = MultilingualSemanticEncoder(model_candidates=[bge_src], device=dev_str)
+    if getattr(bge_encoder, "_use_fallback", True):
+        raise RuntimeError("BGE-M3 載入失敗（退回備援向量），中止 Semantic v2 推論。")
+
+    centroid_path = Path(AUDIO_PROC_DIR) / "semantic_corpus_centroid.npy"
+    if not centroid_path.is_file():
+        raise FileNotFoundError(f"找不到語意中心檔: {centroid_path}")
+    centroid = np.load(centroid_path).astype(np.float32).reshape(-1)
+    if centroid.shape != (1024,):
+        raise RuntimeError(f"預期 1024D 語意中心，實際為 {centroid.shape}")
+
+    dual_model = TranscriptAcousticDualStreamModel().to(device)
+    dual_model.eval()
+    aligner = LocalTranscriptTimestampAligner(device=dev_str)
+    runtime = (bge_encoder, centroid, dual_model, aligner)
+    _SEMANTIC_V2_RUNTIME[key] = runtime
+    return runtime
+
+
+def extract_audio_semantic_v2_bundle(
+    video_path: Path,
+    total_sec: int,
+    device: torch.device,
+    transcript_text: str = None,
+    allow_hf_download: bool = False,
+    verbose: bool = True,
+) -> dict:
+    """
+    提取與訓練資料集一致的 Semantic v2 + ResNet-18 雙流音訊特徵包：
+      - aud_5_zero_based (T, 5): 0-based (second - 1)，對齊 good_tier_baseline.json 供 Z-score 診斷與圖表使用
+      - aud_13_model (T, 13): 對齊 prepare_transformer_dataset_semantic_v2.py 的索引慣例供 best_enhanced_3class.pth 使用
+      - sem_29 (29,), sem_29_dict, num_clauses, transcript_used, semantic_v2_ok
+    若缺少 ASR / BGE-M3 / centroid 環境，優雅降級至離線頻譜近似特徵並明確警示。
+    """
+    from crossModalTransformer.prepare_transformer_dataset_semantic_v2 import (
+        AUD_13_V2_KEYS,
+        SEMANTIC_29D_KEYS,
+        safe_float,
+    )
+
+    fallback_aud5 = extract_audio_and_semantic_features(video_path, total_sec=total_sec)
+    aud_13_fallback = np.zeros((total_sec, len(AUD_13_V2_KEYS)), dtype=np.float32)
+    aud_13_fallback[:, :5] = fallback_aud5
+
+    def _make_fallback(reason: str):
+        if verbose:
+            print(f"[!] Semantic v2 特徵提取降級 ({reason})，暫以離線頻譜近似特徵取代。")
+        return {
+            "aud_5_zero_based": fallback_aud5,
+            "aud_13_model": aud_13_fallback,
+            "sem_29": np.zeros(len(SEMANTIC_29D_KEYS), dtype=np.float32),
+            "sem_29_dict": {},
+            "num_clauses": 0.0,
+            "transcript_used": transcript_text or "",
+            "semantic_v2_ok": False,
+        }
+
+    # 若傳入文字檔路徑，自動讀取文字內容
+    resolved_tx = None
+    if transcript_text is not None and str(transcript_text).strip():
+        tx_cand = Path(str(transcript_text).strip())
+        if tx_cand.is_file():
+            resolved_tx = tx_cand.read_text(encoding="utf-8").strip()
+        else:
+            resolved_tx = str(transcript_text).strip()
+
+    try:
+        from audioProcessing.compute_transcript_with_timestamps import estimate_single_video
+        from audioProcessing.compute_semantics import analyze_transcript_semantics
+        from audioProcessing.compute_dual_stream_audio_saliency import (
+            analyze_single_audio_with_local_transcript,
+        )
+
+        bge_encoder, centroid, dual_model, aligner = _get_semantic_v2_runtime(
+            device=device, allow_hf_download=allow_hf_download
+        )
+
+        with tempfile.TemporaryDirectory(prefix="diag_semv2_") as stage_str:
+            stage_dir = Path(stage_str)
+            stem = "diag_input"
+            stage_mp3 = stage_dir / f"{stem}.mp3"
+            cmd = [
+                "ffmpeg", "-y", "-i", str(video_path),
+                "-vn", "-acodec", "libmp3lame", "-ar", "16000", "-ac", "1", "-b:a", "64k",
+                str(stage_mp3),
+            ]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            if not stage_mp3.exists() or stage_mp3.stat().st_size < 200:
+                return _make_fallback("音軌擷取失敗或檔案過小")
+
+            if resolved_tx is None:
+                if verbose:
+                    print("[*] 正在以 SenseVoice 進行中文語音轉錄...")
+                from dataProcessing.sensevoice_engine import transcribe_chinese_with_sensevoice
+                resolved_tx = str(transcribe_chinese_with_sensevoice(str(stage_mp3)) or "").strip()
+            if len(resolved_tx) < 2:
+                return _make_fallback("語音轉錄結果為空")
+
+            tx_body = estimate_single_video(stage_mp3, resolved_tx, sr=16000)
+            tx_doc = {
+                "source_json": "diagnose_reel_video",
+                "record_id": video_path.stem,
+                "local_audio_file": str(stage_mp3),
+                **tx_body,
+            }
+            (stage_dir / f"{stem}_transcript.json").write_text(
+                json.dumps(tx_doc, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+
+            sem_body = analyze_transcript_semantics(tx_doc, encoder=bge_encoder, corpus_centroid=centroid)
+            sem_doc = {
+                "source_json": "diagnose_reel_video",
+                "record_id": video_path.stem,
+                "audio_file": f"{stem}.mp3",
+                "duration_sec": tx_doc.get("duration_sec", float(total_sec)),
+                **sem_body,
+            }
+            (stage_dir / f"{stem}_semantic.json").write_text(
+                json.dumps(sem_doc, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+
+            aud_doc = analyze_single_audio_with_local_transcript(
+                audio_path=str(stage_mp3),
+                transcript_record={"transcript": resolved_tx, "caption": ""},
+                class_info={},
+                model=dual_model,
+                aligner=aligner,
+                device="cuda" if device.type == "cuda" else "cpu",
+            )
+
+            sbs = aud_doc.get("second_by_second_metrics") or []
+            if not sbs:
+                return _make_fallback("dual_stream_audio_saliency 無逐秒輸出")
+
+            # 0-based (second - 1) for GOOD-tier Z-score baseline compatibility
+            aud_5_zb = np.zeros((total_sec, 5), dtype=np.float32)
+            for idx, row in enumerate(sbs):
+                s = int(round(safe_float(row.get("second", idx + 1), float(idx + 1)))) - 1
+                if 0 <= s < total_sec:
+                    for k_i, k_name in enumerate(AUD_13_V2_KEYS[:5]):
+                        aud_5_zb[s, k_i] = safe_float(row.get(k_name, 0.0), 0.0)
+            if 0 < len(sbs) < total_sec:
+                last_s = min(total_sec - 1, max(0, int(round(safe_float(sbs[-1].get("second", len(sbs))))) - 1))
+                if last_s < total_sec - 1:
+                    aud_5_zb[last_s + 1 : total_sec] = aud_5_zb[last_s]
+
+            # Exact prepare_transformer_dataset_semantic_v2.py alignment for train-serve parity
+            aud_13_model = np.zeros((total_sec, len(AUD_13_V2_KEYS)), dtype=np.float32)
+            for idx, row in enumerate(sbs):
+                sec = int(round(safe_float(row.get("second", idx), float(idx))))
+                if 0 <= sec < total_sec:
+                    for k_i, k_name in enumerate(AUD_13_V2_KEYS):
+                        aud_13_model[sec, k_i] = safe_float(row.get(k_name, 0.0), 0.0)
+            if 0 < len(sbs) < total_sec:
+                last_sec = min(total_sec - 1, max(0, int(round(safe_float(sbs[-1].get("second", len(sbs) - 1))))))
+                if last_sec < total_sec - 1:
+                    aud_13_model[last_sec + 1 : total_sec] = aud_13_model[last_sec]
+
+            sm = aud_doc.get("summary_metrics") or {}
+            sem_29_dict = sm.get("semantic_summary_features") or sem_doc.get("summary_features") or {}
+            sem_29 = np.array(
+                [safe_float(sem_29_dict.get(k, 0.0), 0.0) for k in SEMANTIC_29D_KEYS],
+                dtype=np.float32,
+            )
+            num_clauses = safe_float(sem_doc.get("num_clauses", 0.0), 0.0)
+
+            aud_5_zb = np.nan_to_num(aud_5_zb, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
+            aud_13_model = np.nan_to_num(aud_13_model, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
+            sem_29 = np.nan_to_num(sem_29, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
+
+            if verbose:
+                print(
+                    f"[+] Semantic v2 + ResNet-18 提取完成 "
+                    f"(句數={int(num_clauses)}, 語意密度={float(sem_29_dict.get('mean_abs_semantic_density', 0.0)):.4f}, "
+                    f"聲學={float(sm.get('mean_acoustic_score', 0.0)):.4f})"
+                )
+
+            return {
+                "aud_5_zero_based": aud_5_zb,
+                "aud_13_model": aud_13_model,
+                "sem_29": sem_29,
+                "sem_29_dict": sem_29_dict,
+                "num_clauses": num_clauses,
+                "transcript_used": resolved_tx,
+                "semantic_v2_ok": True,
+            }
+    except Exception as exc:
+        return _make_fallback(str(exc))
+
+
 # ==============================================================================
 # 3. GOOD-Tier Baseline Calibration & Constrained B-Roll DP Scheduler
 # ==============================================================================
@@ -1074,11 +1334,16 @@ def print_diagnostic_summary(
     threshold: float,
     schedule: list,
     diag_result: dict,
+    model_tag: str = "",
+    predicted_quality_score: float = None,
 ):
     print("\n" + "-" * 88)
+    if model_tag:
+        print(f"[判斷模型] {model_tag}")
     print(f"[預測結果] 整體品質分級: {pred_label}")
+    q_str = f" | 預測綜合品質分: {predicted_quality_score:.1f}/100" if predicted_quality_score is not None else ""
     print(
-        f"           分佈機率 -> Bad: {probs[0] * 100:.2f}% | Neutral: {probs[1] * 100:.2f}% | Good: {probs[2] * 100:.2f}%"
+        f"           分佈機率 -> Bad: {probs[0] * 100:.2f}% | Neutral: {probs[1] * 100:.2f}% | Good: {probs[2] * 100:.2f}%{q_str}"
     )
     print(f"[臉部追蹤] 有效人臉覆蓋率: {face_valid_mask.mean() * 100:.1f}% ({int(face_valid_mask.sum())}/{T} 秒)")
     print("-" * 88)
@@ -2044,6 +2309,10 @@ def diagnose_video(
     out_dir=None,
     concat_out=None,
     export_concat_guide: bool = True,
+    pip_mode: str = "auto",
+    model_type: str = "enhanced",
+    transcript_text: str = None,
+    allow_hf_download: bool = False,
     model_path=None,
     stats_path=None,
     baseline_path=None,
@@ -2051,86 +2320,245 @@ def diagnose_video(
     face_model_path=None,
     verbose: bool = True,
 ) -> dict:
-    """執行單支短影音之 33 維多模態特徵提取、Transformer 品質推論、GOOD 基準診斷、DP B-Roll 排程與檔案匯出。"""
+    """執行單支短影音之多模態特徵提取、Transformer 品質推論（預設新版 best_enhanced_3class）、GOOD 基準診斷、DP B-Roll 排程與檔案匯出。"""
     video_path = Path(video_path)
     if not video_path.exists():
         raise FileNotFoundError(f"找不到輸入影片: {video_path}")
 
-    resolved_model_path = Path(model_path) if model_path is not None else MODEL_PATH
-    resolved_stats_path = Path(stats_path) if stats_path is not None else STATS_PATH
+    use_enhanced = str(model_type).lower().strip() == "enhanced"
+    if use_enhanced:
+        default_m_path, default_s_path = ENHANCED_MODEL_PATH, ENHANCED_STATS_PATH
+    else:
+        default_m_path, default_s_path = MODEL_PATH, STATS_PATH
+
+    resolved_model_path = Path(model_path) if model_path is not None else default_m_path
+    resolved_stats_path = Path(stats_path) if stats_path is not None else default_s_path
     resolved_baseline_path = Path(baseline_path) if baseline_path is not None else GOOD_BASELINE_PATH
     resolved_dataset_path = Path(dataset_path) if dataset_path is not None else DATASET_PATH
     resolved_face_model_path = Path(face_model_path) if face_model_path is not None else FACE_MODEL_PATH
     resolved_out_dir = Path(out_dir) if out_dir is not None else (Path(TRANSFORMER_DIR) / "diagnostic_outputs")
 
     if not resolved_model_path.exists() or not resolved_stats_path.exists():
-        raise FileNotFoundError(
-            f"找不到已訓練模型或正規化參數檔 ({resolved_model_path}, {resolved_stats_path})，"
-            "請先執行 train_transformer_all_features.py。"
-        )
+        if use_enhanced and MODEL_PATH.exists() and STATS_PATH.exists():
+            if verbose:
+                print(f"[!] 找不到新版 Enhanced 模型 ({resolved_model_path})，自動退回舊版 33D 模型。")
+            use_enhanced = False
+            resolved_model_path = MODEL_PATH
+            resolved_stats_path = STATS_PATH
+        else:
+            raise FileNotFoundError(
+                f"找不到已訓練模型或正規化參數檔 ({resolved_model_path}, {resolved_stats_path})。"
+            )
 
-    if verbose:
-        print("=" * 88)
-        print("【Reels 33 維多模態秒級診斷與 B-Roll 排程工具 (ReelsDiagnosticTransformer)】")
-        print(f"[*] 目標影片: {video_path}")
-        print(f"[*] 模型權重: {resolved_model_path}")
-        print("=" * 88)
+    # Legacy 33D norm stats are also used as fallback for GOOD-tier baseline calibration
+    legacy_stats = None
+    if STATS_PATH.exists():
+        with open(STATS_PATH, "r", encoding="utf-8") as f:
+            legacy_stats = json.load(f)
 
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     with open(resolved_stats_path, "r", encoding="utf-8") as f:
         stats = json.load(f)
 
-    norm_mean = np.array(stats["mean"], dtype=np.float32)
-    norm_std = np.clip(np.array(stats["std"], dtype=np.float32), 1e-5, None)
-    vis_dim = int(stats.get("vis_dim", 8))
-    geom_dim = int(stats.get("geom_dim", 20))
-    aud_dim = int(stats.get("aud_dim", 5))
+    if use_enhanced:
+        from crossModalTransformer.train_enhanced_transformer_v2 import (
+            EnhancedReelsTransformer,
+            blend_ordinal_probs,
+        )
+        from crossModalTransformer.prepare_transformer_dataset_semantic_v2 import (
+            compute_derived_global_features,
+        )
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = ReelsDiagnosticTransformer(
-        vis_dim=vis_dim,
-        geom_dim=geom_dim,
-        aud_dim=aud_dim,
-        d_model=64,
-        nhead=4,
-        num_layers=2,
-        dim_feedforward=128,
-        num_classes=3,
-        dropout=0.15,
-    ).to(device)
-    model.load_state_dict(torch.load(resolved_model_path, map_location=device, weights_only=True))
-    model.eval()
-    if verbose:
-        print(f"[+] 成功載入 ReelsDiagnosticTransformer 權重！(裝置: {device})")
-        print("[*] 正在提取逐秒 33 維多模態特徵 (Visual + Quasi-Conformal Face Mesh + Audio)...")
+        cfg = stats.get("config") or {}
+        model_tag = str(cfg.get("tag", "EnhancedReelsTransformer"))
+        sel_idx = [int(i) for i in stats["selected_indices"]]
+        vis_dim = int(stats["vis_dim"])
+        geom_dim = int(stats["geom_dim"])
+        aud_dim = int(stats["aud_dim"])
+        global_mode = str(stats.get("global_mode", "sem29_plus_derived"))
+        global_dim = int(stats.get("global_dim", 0))
+        use_multitask = bool(cfg.get("multitask", True))
 
-    vis_series, qc_series, face_valid_mask = extract_visual_and_qc_features(
-        video_path, max_sec=max_sec, face_model_path=resolved_face_model_path
-    )
-    T = vis_series.shape[0]
-    aud_series = extract_audio_and_semantic_features(video_path, total_sec=T)
-    raw_series = np.concatenate([vis_series, qc_series, aud_series], axis=1)  # (T, 33)
+        seq_mean = np.array(stats["seq_mean"], dtype=np.float32)
+        seq_std = np.clip(np.array(stats["seq_std"], dtype=np.float32), 1e-4, None)
+        glob_mean = np.array(stats.get("glob_mean", []), dtype=np.float32)
+        glob_std = np.clip(np.array(stats.get("glob_std", []), dtype=np.float32), 1e-4, None)
 
-    # 1. Transformer 整體品質分級推論
-    norm_series = (raw_series - norm_mean) / norm_std
-    input_tensor = torch.tensor(norm_series, dtype=torch.float32, device=device).unsqueeze(0)
-    with torch.no_grad():
-        logits, frame_risks_t, _ = model(input_tensor)
-        probs = torch.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
-        frame_risks = frame_risks_t.squeeze(0).cpu().numpy()
+        if verbose:
+            print("=" * 88)
+            print(f"【Reels 多模態秒級診斷與 B-Roll 排程工具 (Enhanced Hybrid: {model_tag})】")
+            print(f"[*] 目標影片: {video_path}")
+            print(f"[*] 模型權重: {resolved_model_path}")
+            print("=" * 88)
+
+        model = EnhancedReelsTransformer(
+            vis_dim=vis_dim,
+            geom_dim=geom_dim,
+            aud_dim=aud_dim,
+            num_classes=3,
+            global_dim=global_dim,
+            d_model=64,
+            nhead=4,
+            num_layers=2,
+            dim_feedforward=128,
+            dropout=0.25,
+        ).to(device)
+        model.load_state_dict(torch.load(resolved_model_path, map_location=device, weights_only=True))
+        model.eval()
+        if verbose:
+            print(f"[+] 成功載入 EnhancedReelsTransformer ({model_tag}) 權重！(裝置: {device})")
+            print("[*] 正在提取逐秒視覺光影與準共形臉部特徵...")
+
+        vis_series, qc_series, face_valid_mask = extract_visual_and_qc_features(
+            video_path, max_sec=max_sec, face_model_path=resolved_face_model_path
+        )
+        T = vis_series.shape[0]
+        if verbose:
+            print("[*] 正在提取 Semantic v2 + ResNet-18 雙流音訊特徵...")
+        aud_bundle = extract_audio_semantic_v2_bundle(
+            video_path=video_path,
+            total_sec=T,
+            device=device,
+            transcript_text=transcript_text,
+            allow_hf_download=allow_hf_download,
+            verbose=verbose,
+        )
+        aud_5_zb = aud_bundle["aud_5_zero_based"]
+        aud_13_model = aud_bundle["aud_13_model"]
+        sem_29 = aud_bundle["sem_29"]
+        sem_29_dict = aud_bundle["sem_29_dict"]
+        num_clauses = aud_bundle["num_clauses"]
+        semantic_v2_ok = bool(aud_bundle["semantic_v2_ok"])
+
+        # 保留 33D 序列供 GOOD-tier Z-score 逐秒診斷、DP B-Roll 與 GUI 圖表使用
+        raw_series = np.concatenate([vis_series, qc_series, aud_5_zb], axis=1).astype(np.float32)
+
+        # 組裝 Enhanced Hybrid 模型輸入（22D 時序 + 172D 全片摘要）
+        ts_41 = np.hstack([vis_series, qc_series, aud_13_model]).astype(np.float32)
+        ts_sel = ts_41[:, sel_idx]
+        ts_norm = np.clip((ts_sel - seq_mean[None, :]) / seq_std[None, :], -5.0, 5.0).astype(np.float32)
+
+        if global_mode == "sem29":
+            glob_raw = sem_29
+        elif global_mode == "sem29_plus_derived":
+            derived_arr, _ = compute_derived_global_features(
+                vis_8=vis_series,
+                qc_20=qc_series,
+                aud_13=aud_13_model,
+                face_mask=face_valid_mask.astype(np.float32),
+                duration=T,
+                num_clauses=num_clauses,
+            )
+            glob_raw = np.concatenate([sem_29, derived_arr], axis=0).astype(np.float32)
+        else:
+            glob_raw = np.zeros(0, dtype=np.float32)
+
+        x_seq = torch.tensor(ts_norm, dtype=torch.float32, device=device).unsqueeze(0)
+        x_fv = torch.tensor(face_valid_mask.astype(np.float32), dtype=torch.float32, device=device).unsqueeze(0)
+        pad_mask = torch.zeros((1, T), dtype=torch.bool, device=device)
+        if global_dim > 0 and len(glob_raw) == global_dim:
+            glob_norm = np.clip((glob_raw - glob_mean) / glob_std, -5.0, 5.0).astype(np.float32)
+            x_glob = torch.tensor(glob_norm, dtype=torch.float32, device=device).unsqueeze(0)
+        else:
+            x_glob = None
+
+        with torch.no_grad():
+            logits, ord_logits, aux_q, attn_ds = model(x_seq, x_fv, pad_mask, x_glob, return_attn=True)
+            if use_multitask and ord_logits is not None:
+                probs = blend_ordinal_probs(logits, ord_logits).squeeze(0).detach().cpu().numpy()
+            else:
+                probs = torch.softmax(logits, dim=-1).squeeze(0).detach().cpu().numpy()
+            predicted_quality_score = round(float(aux_q.item()) * 100.0, 2)
+            attn_ds_np = attn_ds.squeeze(0).detach().cpu().numpy()
+
+        # 2. GOOD 基準標準化與逐秒多維度診斷
+        fb_mean = np.array(legacy_stats["mean"], dtype=np.float32) if legacy_stats else np.zeros(33, dtype=np.float32)
+        fb_std = np.clip(np.array(legacy_stats["std"], dtype=np.float32), 1e-5, None) if legacy_stats else np.ones(33, dtype=np.float32)
+        good_mean, good_std = load_good_tier_baseline(
+            fb_mean,
+            fb_std,
+            baseline_path=resolved_baseline_path,
+            dataset_path=resolved_dataset_path,
+        )
+        z_mat = FEATURE_POLARITY[None, :] * ((raw_series - good_mean[None, :]) / good_std[None, :])
+        z_clipped = np.clip(z_mat, -3.0, 3.0)
+        sec_scores = z_clipped @ FEATURE_WEIGHTS
+
+        # 將 stride-2 注意力權重內插至逐秒，結合反向綜合評分生成 [0, 1] 逐秒風險軌跡
+        if len(attn_ds_np) >= 2:
+            src_x = np.linspace(0.0, 1.0, len(attn_ds_np))
+            dst_x = np.linspace(0.0, 1.0, T)
+            attn_1hz = np.interp(dst_x, src_x, attn_ds_np)
+        elif len(attn_ds_np) == 1:
+            attn_1hz = np.full(T, float(attn_ds_np[0]), dtype=np.float32)
+        else:
+            attn_1hz = np.full(T, 1.0 / max(1, T), dtype=np.float32)
+        attn_norm = (attn_1hz - attn_1hz.min()) / (attn_1hz.max() - attn_1hz.min() + 1e-8)
+        inv_score = 1.0 / (1.0 + np.exp(np.clip(sec_scores * 2.0, -20.0, 20.0)))
+        frame_risks = np.clip(0.45 * attn_norm + 0.55 * inv_score, 0.0, 1.0).astype(np.float32)
+        used_model_type = "enhanced"
+    else:
+        model_tag = "ReelsDiagnosticTransformer (legacy 33D)"
+        norm_mean = np.array(stats["mean"], dtype=np.float32)
+        norm_std = np.clip(np.array(stats["std"], dtype=np.float32), 1e-5, None)
+        vis_dim = int(stats.get("vis_dim", 8))
+        geom_dim = int(stats.get("geom_dim", 20))
+        aud_dim = int(stats.get("aud_dim", 5))
+
+        if verbose:
+            print("=" * 88)
+            print("【Reels 33 維多模態秒級診斷與 B-Roll 排程工具 (ReelsDiagnosticTransformer)】")
+            print(f"[*] 目標影片: {video_path}")
+            print(f"[*] 模型權重: {resolved_model_path}")
+            print("=" * 88)
+
+        model = ReelsDiagnosticTransformer(
+            vis_dim=vis_dim,
+            geom_dim=geom_dim,
+            aud_dim=aud_dim,
+            d_model=64,
+            nhead=4,
+            num_layers=2,
+            dim_feedforward=128,
+            num_classes=3,
+            dropout=0.15,
+        ).to(device)
+        model.load_state_dict(torch.load(resolved_model_path, map_location=device, weights_only=True))
+        model.eval()
+        if verbose:
+            print(f"[+] 成功載入 ReelsDiagnosticTransformer 權重！(裝置: {device})")
+            print("[*] 正在提取逐秒 33 維多模態特徵 (Visual + Quasi-Conformal Face Mesh + Audio)...")
+
+        vis_series, qc_series, face_valid_mask = extract_visual_and_qc_features(
+            video_path, max_sec=max_sec, face_model_path=resolved_face_model_path
+        )
+        T = vis_series.shape[0]
+        aud_series = extract_audio_and_semantic_features(video_path, total_sec=T)
+        raw_series = np.concatenate([vis_series, qc_series, aud_series], axis=1)  # (T, 33)
+
+        norm_series = (raw_series - norm_mean) / norm_std
+        input_tensor = torch.tensor(norm_series, dtype=torch.float32, device=device).unsqueeze(0)
+        with torch.no_grad():
+            logits, frame_risks_t, _ = model(input_tensor)
+            probs = torch.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
+            frame_risks = frame_risks_t.squeeze(0).cpu().numpy()
+
+        good_mean, good_std = load_good_tier_baseline(
+            norm_mean,
+            norm_std,
+            baseline_path=resolved_baseline_path,
+            dataset_path=resolved_dataset_path,
+        )
+        z_mat = FEATURE_POLARITY[None, :] * ((raw_series - good_mean[None, :]) / good_std[None, :])
+        z_clipped = np.clip(z_mat, -3.0, 3.0)
+        sec_scores = z_clipped @ FEATURE_WEIGHTS
+        predicted_quality_score = None
+        sem_29_dict = {}
+        semantic_v2_ok = False
+        used_model_type = "legacy"
 
     pred_idx = int(np.argmax(probs))
     pred_label = TIER_NAMES[pred_idx]
-
-    # 2. GOOD 基準標準化與逐秒多維度診斷
-    good_mean, good_std = load_good_tier_baseline(
-        norm_mean,
-        norm_std,
-        baseline_path=resolved_baseline_path,
-        dataset_path=resolved_dataset_path,
-    )
-    z_mat = FEATURE_POLARITY[None, :] * ((raw_series - good_mean[None, :]) / good_std[None, :])
-    z_clipped = np.clip(z_mat, -3.0, 3.0)
-    sec_scores = z_clipped @ FEATURE_WEIGHTS
     gains = np.maximum(0.0, threshold - sec_scores)
 
     # 3. 動態規劃排程最佳 B-Roll 切鏡區間
@@ -2153,6 +2581,8 @@ def diagnose_video(
             threshold=threshold,
             schedule=schedule,
             diag_result=diag_result,
+            model_tag=model_tag,
+            predicted_quality_score=predicted_quality_score,
         )
 
     resolved_out_dir.mkdir(parents=True, exist_ok=True)
@@ -2174,7 +2604,11 @@ def diagnose_video(
     report = {
         "video_path": str(video_path),
         "duration_sec": T,
+        "model_type": used_model_type,
+        "model_tag": model_tag,
+        "semantic_v2_used": semantic_v2_ok,
         "predicted_tier": pred_label,
+        "predicted_quality_score": predicted_quality_score,
         "tier_probabilities": {
             "bad": round(float(probs[0]), 4),
             "neutral": round(float(probs[1]), 4),
@@ -2189,6 +2623,10 @@ def diagnose_video(
         "second_level_scores": [round(float(v), 4) for v in sec_scores],
         "frame_risk_scores": [round(float(v), 4) for v in frame_risks],
     }
+    if used_model_type == "enhanced" and sem_29_dict:
+        report["semantic_v2_summary"] = {
+            k: round(float(v), 6) for k, v in sem_29_dict.items() if isinstance(v, (int, float))
+        }
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
 
@@ -2208,6 +2646,7 @@ def diagnose_video(
             video_metadata=probe_video_metadata(video_path),
             face_valid_mask=face_valid_mask,
             z_mat=z_mat,
+            pip_mode=pip_mode,
         )
         with open(out_concat_json, "w", encoding="utf-8") as f:
             json.dump(concat_guide, f, indent=2, ensure_ascii=False)
@@ -2215,7 +2654,8 @@ def diagnose_video(
             ga = concat_guide["global_adjustments"]
             print(f"[+] Concat AI 剪輯指引 JSON 已儲存: {out_concat_json}")
             print(
-                f"    -> 全片調色: {'建議' if ga['video_grade']['recommended'] else '略過'} | "
+                f"    -> PiP 模式: {pip_mode} | "
+                f"全片調色: {'建議' if ga['video_grade']['recommended'] else '略過'} | "
                 f"全片音訊: {'建議' if ga['audio_mastering']['recommended'] else '略過'} | "
                 f"時間軸動作: {len(concat_guide['timeline_actions'])} 項 | "
                 f"保留 A-Roll 亮點段: {len(concat_guide['keep_aroll_anchors'])} 段"
@@ -2227,6 +2667,11 @@ def diagnose_video(
     return {
         "video_path": video_path,
         "duration_sec": int(T),
+        "model_type": used_model_type,
+        "model_tag": model_tag,
+        "semantic_v2_used": semantic_v2_ok,
+        "predicted_quality_score": predicted_quality_score,
+        "semantic_v2_summary": sem_29_dict,
         "pred_idx": pred_idx,
         "pred_label": pred_label,
         "probs": probs,
@@ -2270,6 +2715,31 @@ def main():
         help="自訂 Concat AI 剪輯指引 JSON 輸出路徑（預設為 <out-dir>/<stem>_concat_guide.json）",
     )
     parser.add_argument("--no-concat-guide", action="store_true", help="不輸出 Concat AI 剪輯指引 JSON")
+    parser.add_argument(
+        "--pip-mode",
+        type=str,
+        choices=["auto", "overlay_front", "sandwich_behind_person", "corner_person_over_bg"],
+        default="auto",
+        help="指定 Concat 畫中畫與人像前後景分離模式 (預設 auto)",
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        choices=["enhanced", "legacy"],
+        default="enhanced",
+        help="判斷模型：enhanced=新版 Semantic v2 best_enhanced_3class.pth (預設) / legacy=舊版 33D",
+    )
+    parser.add_argument(
+        "--transcript",
+        type=str,
+        default=None,
+        help="可選：直接傳入講稿文字或 .txt 路徑（未提供則自動呼叫 SenseVoice 轉錄）",
+    )
+    parser.add_argument(
+        "--allow-hf-download",
+        action="store_true",
+        help="本機無快取時允許自動從 HuggingFace 下載 BAAI/bge-m3",
+    )
     parser.add_argument("--no-gui", action="store_true", help="僅輸出終端機與檔案報告，不開啟互動視窗")
     args = parser.parse_args()
 
@@ -2282,6 +2752,10 @@ def main():
             out_dir=args.out_dir,
             concat_out=args.concat_out,
             export_concat_guide=not args.no_concat_guide,
+            pip_mode=args.pip_mode,
+            model_type=args.model,
+            transcript_text=args.transcript,
+            allow_hf_download=args.allow_hf_download,
             verbose=True,
         )
     except FileNotFoundError as exc:

@@ -12,11 +12,15 @@ Part 1: Independent Visual Color & Lighting Statistical Analysis (Updated for Ne
 
 import os
 import json
+import time
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy import stats
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import seaborn as sns
 import sys
@@ -38,13 +42,34 @@ TIER_ORDER = ["good", "neutral", "bad"]
 TIER_COLORS = {"good": "#2ca02c", "neutral": "#ff7f0e", "bad": "#d62728"}
 
 
+def read_json_safe(path: Path, max_retries: int = 4) -> dict | None:
+    """安全讀取 UTF-8 JSON（支援 Google Drive 暫態 I/O 重試）。"""
+    for attempt in range(1, max_retries + 1):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, PermissionError):
+            if attempt == max_retries:
+                return None
+            time.sleep(0.4 * attempt)
+        except Exception:
+            return None
+    return None
+
+
 def build_color_lighting_lookup(root_dir: Path) -> dict:
     """
-    掃描 D:\\NewReels 下所有的 *_color_lighting.json，建立精準雙鍵值索引字典：
+    掃描 root_dir 下所有的 *_color_lighting.json，建立精準雙鍵值索引字典：
     Key: (account_id_lower, video_stem_lower) -> Value: Path 物件
     """
     print(f"[*] 正在全盤掃描 {root_dir} 下的 *_color_lighting.json 檔案...")
-    all_files = sorted(root_dir.rglob("*_color_lighting.json"))
+    all_files = []
+    for dirpath, dirs, filenames in os.walk(root_dir):
+        dirs[:] = [d for d in dirs if not d.startswith("_quarantined")]
+        for fname in filenames:
+            if fname.lower().endswith("_color_lighting.json"):
+                all_files.append(Path(dirpath) / fname)
+    all_files.sort()
     print(f"[*] 磁碟中實際找到 {len(all_files)} 個色彩光影分析檔案。正在建立雙向索引表...")
 
     lookup = {}
@@ -99,14 +124,13 @@ def load_video_metadata(class_json_path: Path = DEFAULT_CLASS_JSON) -> tuple[lis
     return items_list, alias_map
 
 
-def collect_matched_dataset(root_dir: Path, class_json_path: Path = DEFAULT_CLASS_JSON) -> pd.DataFrame:
+def collect_matched_dataset(root_dir: Path, class_json_path: Path = DEFAULT_CLASS_JSON, workers: int = 8) -> pd.DataFrame:
     lookup = build_color_lighting_lookup(root_dir)
     video_items, alias_map = load_video_metadata(class_json_path)
 
-    records = []
+    jobs = []
     used_paths = set()
-
-    for v_info in video_items:
+    for idx, v_info in enumerate(video_items):
         tier = str(v_info.get("video_classification", v_info.get("tier", ""))).lower().strip()
         if tier not in TIER_ORDER:
             continue
@@ -116,7 +140,6 @@ def collect_matched_dataset(root_dir: Path, class_json_path: Path = DEFAULT_CLAS
         loc_id = str(v_info.get("local_index_name", "")).strip()
         acc_low, vid_low, loc_low = acc_id.lower(), vid_id.lower(), loc_id.lower()
 
-        # 查找對應的 *_color_lighting.json
         cl_path = lookup.get((acc_low, vid_low))
         if not cl_path and loc_low:
             cl_path = lookup.get((acc_low, loc_low))
@@ -127,14 +150,14 @@ def collect_matched_dataset(root_dir: Path, class_json_path: Path = DEFAULT_CLAS
         if not cl_path or str(cl_path) in used_paths:
             continue
 
-        try:
-            with open(cl_path, "r", encoding="utf-8") as f:
-                cl_data = json.load(f)
-        except Exception:
-            continue
-
         used_paths.add(str(cl_path))
+        jobs.append((idx, v_info, tier, acc_id, vid_id, loc_id, cl_path))
 
+    def _load_one(job):
+        idx, v_info, tier, acc_id, vid_id, loc_id, cl_path = job
+        cl_data = read_json_safe(cl_path)
+        if not cl_data:
+            return idx, None
         row = {
             "account_id": acc_id,
             "video_id": vid_id,
@@ -149,13 +172,20 @@ def collect_matched_dataset(root_dir: Path, class_json_path: Path = DEFAULT_CLAS
             "SLR": float(v_info.get("SLR") or 0.0),
             "duration_sec": float(cl_data.get("duration_sec") or 0.0),
         }
-
         for k, v in cl_data.get("whole_video_summary", {}).items():
             row[f"whole_{k}"] = float(v)
         for k, v in cl_data.get("hook_window_summary", {}).items():
             row[k] = float(v)
+        return idx, row
 
-        records.append(row)
+    results = []
+    with ThreadPoolExecutor(max_workers=max(1, int(workers))) as ex:
+        for res in as_completed([ex.submit(_load_one, j) for j in jobs]):
+            idx, row = res.result()
+            if row is not None:
+                results.append((idx, row))
+    results.sort(key=lambda x: x[0])
+    records = [r for _, r in results]
 
     df = pd.DataFrame(records)
     print(f"[*] 成功透過 (account_id, video_id) 雙鍵精準配對: {len(df)} 支影片。")

@@ -260,9 +260,10 @@ def run_3class_worker(args: tuple) -> dict:
     va_samples, _, _ = prepare_normalized_samples(va_recs, selected_indices, series_key, "tier_label", mean, std)
     val_batches = make_bucketed_batches(va_samples, batch_size=64, shuffle=False)
 
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = VanillaMultimodalTransformer(
         vis_dim=vis_dim, geom_dim=geom_dim, aud_dim=aud_dim, num_classes=3, dropout=0.15, use_input_dropout=False
-    )
+    ).to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=8e-4, weight_decay=1e-3)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30)
@@ -277,6 +278,7 @@ def run_3class_worker(args: tuple) -> dict:
     for _ep in range(1, 31):
         model.train()
         for padded, mask, labels in make_bucketed_batches(tr_samples, batch_size=32, shuffle=True, rng=rng):
+            padded, mask, labels = padded.to(device), mask.to(device), labels.to(device)
             optimizer.zero_grad()
             logits = model(padded, mask=mask)
             loss = criterion(logits, labels)
@@ -290,11 +292,12 @@ def run_3class_worker(args: tuple) -> dict:
         preds_all, labels_all = [], []
         with torch.no_grad():
             for padded, mask, labels in val_batches:
+                padded, mask, labels = padded.to(device), mask.to(device), labels.to(device)
                 logits = model(padded, mask=mask)
                 v_loss += criterion(logits, labels).item() * len(labels)
                 v_total += len(labels)
-                preds_all.append(logits.argmax(dim=-1).numpy())
-                labels_all.append(labels.numpy())
+                preds_all.append(logits.argmax(dim=-1).detach().cpu().numpy())
+                labels_all.append(labels.detach().cpu().numpy())
 
         va_loss = v_loss / max(1, v_total)
         y_pred = np.concatenate(preds_all)
@@ -340,9 +343,10 @@ def run_binary_worker(args: tuple) -> dict:
     va_samples, _, _ = prepare_normalized_samples(va_recs, selected_indices, series_key, "binary_label", mean, std)
     val_batches = make_bucketed_batches(va_samples, batch_size=64, shuffle=False)
 
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = VanillaMultimodalTransformer(
         vis_dim=vis_dim, geom_dim=geom_dim, aud_dim=aud_dim, num_classes=2, dropout=0.20, use_input_dropout=True
-    )
+    ).to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
     optimizer = torch.optim.AdamW(model.parameters(), lr=8e-4, weight_decay=1e-2)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=35)
@@ -356,6 +360,7 @@ def run_binary_worker(args: tuple) -> dict:
     for epoch in range(1, 36):
         model.train()
         for padded, mask, labels in make_bucketed_batches(tr_samples, batch_size=32, shuffle=True, rng=rng):
+            padded, mask, labels = padded.to(device), mask.to(device), labels.to(device)
             optimizer.zero_grad()
             logits = model(padded, mask=mask)
             loss = criterion(logits, labels)
@@ -369,11 +374,12 @@ def run_binary_worker(args: tuple) -> dict:
         probs_all, labels_all = [], []
         with torch.no_grad():
             for padded, mask, labels in val_batches:
+                padded, mask, labels = padded.to(device), mask.to(device), labels.to(device)
                 logits = model(padded, mask=mask)
                 v_loss += criterion(logits, labels).item() * len(labels)
                 v_total += len(labels)
-                probs_all.append(F.softmax(logits, dim=-1)[:, 1].numpy())
-                labels_all.append(labels.numpy())
+                probs_all.append(F.softmax(logits, dim=-1)[:, 1].detach().cpu().numpy())
+                labels_all.append(labels.detach().cpu().numpy())
 
         va_loss = v_loss / max(1, v_total)
         metrics = compute_binary_metrics(np.concatenate(labels_all), np.concatenate(probs_all))
@@ -446,22 +452,45 @@ def main():
         ("v2_vanilla_binary_41d", list(range(41)), 8, 20, 13, "time_series_41d"),
     ]
 
-    with ProcessPoolExecutor(max_workers=4, initializer=_init_worker, initargs=(str(V2_DATASET_PATH),)) as pool:
-        print("\n--- [1] 3-Class Vanilla Transformer (2400 train / 600 val, seed=42) ---")
-        three_class_results = list(pool.map(run_3class_worker, three_class_configs))
+    global _WORKER_RECORDS
+    if torch.cuda.is_available():
+        print(f"[GPU Mode] Running sequentially on CUDA ({torch.cuda.get_device_name(0)})", flush=True)
+        _WORKER_RECORDS = torch.load(str(V2_DATASET_PATH), map_location="cpu", weights_only=False)
+        print("\n--- [1] 3-Class Vanilla Transformer (80/20 split, seed=42) ---", flush=True)
+        three_class_results = [run_3class_worker(cfg) for cfg in three_class_configs]
         for res in three_class_results:
             print(
                 f"  {res['exp_tag']:<18} ({res['dims_detail']:<12}) | Val Acc={res['best_val_acc_pct']:>5.2f}% | "
-                f"Macro-F1@Best={res['macro_f1_at_best_acc']:.4f} | Best Macro-F1={res['best_macro_f1']:.4f} | MinLoss={res['min_val_loss']:.4f}"
+                f"Macro-F1@Best={res['macro_f1_at_best_acc']:.4f} | Best Macro-F1={res['best_macro_f1']:.4f} | MinLoss={res['min_val_loss']:.4f}",
+                flush=True,
             )
 
-        print("\n--- [2] Binary GOOD vs BAD Vanilla Transformer (1200 train / 300 val, seed=42) ---")
-        binary_results = list(pool.map(run_binary_worker, binary_configs))
+        print("\n--- [2] Binary GOOD vs BAD Vanilla Transformer (80/20 split, seed=42) ---", flush=True)
+        binary_results = [run_binary_worker(cfg) for cfg in binary_configs]
         for res in binary_results:
             print(
                 f"  {res['exp_tag']:<22} ({res['dims_detail']:<12}) | Acc={res['val_acc_pct']:>5.2f}% (Peak {res['best_val_acc_pct_any_epoch']:.2f}%) | "
-                f"AUC={res['val_auc']:.4f} | F1={res['val_f1']:.4f} | Ep={res['best_epoch']}"
+                f"AUC={res['val_auc']:.4f} | F1={res['val_f1']:.4f} | Ep={res['best_epoch']}",
+                flush=True,
             )
+    else:
+        n_workers = min(4, max(1, (os.cpu_count() or 2) // 2))
+        with ProcessPoolExecutor(max_workers=n_workers, initializer=_init_worker, initargs=(str(V2_DATASET_PATH),)) as pool:
+            print(f"\n--- [1] 3-Class Vanilla Transformer (CPU {n_workers} workers, 80/20 split, seed=42) ---")
+            three_class_results = list(pool.map(run_3class_worker, three_class_configs))
+            for res in three_class_results:
+                print(
+                    f"  {res['exp_tag']:<18} ({res['dims_detail']:<12}) | Val Acc={res['best_val_acc_pct']:>5.2f}% | "
+                    f"Macro-F1@Best={res['macro_f1_at_best_acc']:.4f} | Best Macro-F1={res['best_macro_f1']:.4f} | MinLoss={res['min_val_loss']:.4f}"
+                )
+
+            print(f"\n--- [2] Binary GOOD vs BAD Vanilla Transformer (CPU {n_workers} workers, 80/20 split, seed=42) ---")
+            binary_results = list(pool.map(run_binary_worker, binary_configs))
+            for res in binary_results:
+                print(
+                    f"  {res['exp_tag']:<22} ({res['dims_detail']:<12}) | Acc={res['val_acc_pct']:>5.2f}% (Peak {res['best_val_acc_pct_any_epoch']:.2f}%) | "
+                    f"AUC={res['val_auc']:.4f} | F1={res['val_f1']:.4f} | Ep={res['best_epoch']}"
+                )
 
     out = {
         "legacy_v1_baselines": legacy,
